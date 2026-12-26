@@ -1,6 +1,6 @@
 # NetScope 开发文档（DEVELOPMENT.md）
 
-> **版本**：对应 NetScope v1.2.1 ｜ **适用平台**：Windows 10/11 x64（Python 3.13 + PySide6）
+> **版本**：对应 NetScope v1.3.0 ｜ **适用平台**：Windows 10/11 x64（Python 3.13 + PySide6）
 >
 > ## ⚠️ 文档与代码维护铁律（最高优先级，任何修改不得绕过）
 >
@@ -18,6 +18,13 @@
 >    - **禁止跨页直接无防抖连接重载表格的槽函数**；页面刷新必须复用单次 `get_host_full()` 快照，禁止一次刷新内重复深拷贝同一记录或为一项网关字符串调用 `analysis_summary()`。
 >    - 新增性能护栏测试位于 `tests/test_perf_guard.py` 与 `tests/test_ui_isolation.py`，每次修改相关逻辑必须通过。
 >    - **UI 主线程零 I/O 隔离红线（详见 6.2 节）**：禁止在 UI 槽函数/页面构造中直接调用 `run_capture`、`subprocess.*`、`get_npcap_info`、`SystemInventory` 未缓存子进程路径或 `intel.flush()/ingest_*`；入库与落盘统一经 `AppContext.submit_intel_task / submit_findings_and_hosts / flush_intel_async`，环境状态统一经 `get_nmap_version_text / get_npcap_info_cached` 读缓存，控制台输出经 `ConsoleWidget` 60ms 聚合缓冲。违反将直接导致 Windows 窗口 5 秒无响应判定（假死）；`tests/test_ui_isolation.py` 已对关键入口做耗时与静态引用守护。
+> 7. **Git 版本控制铁律（v1.3.0 起）**：
+>    - 工作区根目录为 git 仓库（分支 `main`）。**每一次代码/文档/配置修改完成后都必须立即 `git add` 并 `git commit`**，保持提交粒度清晰（一个独立修改对应一次提交），禁止堆积多轮修改不提交。
+>    - 严格遵守 `.gitignore`：不提交 `.venv/`、`dist/`、`build/`、`vendor_tools/`、`vendor_drivers/`、`backups/`、`diag_dumps/`、`screenshots/`、`*.log`、`.workbuddy/`、`.i18n_*` 等本地产物与可能含内网敏感信息的文件；提交前用 `git status` 检查。
+> 8. **多语言与线程生命周期铁律（v1.3.0 起）**：
+>    - 新增/修改界面文案时，必须同步在 `netscope/i18n_en_*.py` 补充英文译文（`zh-CN` 原文为 key），交付前运行 `tools/i18n_coverage.py`、`tools/ui_visual_review_i18n.py --lang en-US` 与 `tests/test_i18n.py` 验证；词典模块**严禁对 `TRANSLATIONS`/`TEMPLATES`/`SEGMENTS` 二次整体赋值覆盖**（追加用 `.update({...})`），严禁把非空中文译成空串，英文译文**禁止包含 `" & "`**（Qt 助记符 `&` 会被隐藏并留下下划线）。
+>    - 代码读取下拉框/列表文本做**业务判断**时，必须用 `i18n_qt.original_text(combo)` / `original_list_item_text(item)` 读取中文原文（界面文本已被翻译），不得直接依赖 `currentText()` 等于中文；优先用 `itemData()` 存业务枚举值。
+>    - **QThread worker 绝不以页面为 `parent`**（统一由 `AppContext._active_threads` 持有，在 `QThread.finished` 后再 `deleteLater`）；页面销毁前必须调用 `BasePage.shutdown_for_destroy()` 停定时器、取消并断开业务信号、限时等待，防止运行时切换语言或关闭页面触发 `QThread destroyed while running` 原生崩溃。
 
 ---
 
@@ -32,7 +39,8 @@
 7. [UI 视觉层级与设计规范（硬约束）](#7-ui-视觉层级与设计规范硬约束)
 8. [运行、测试、自检与打包](#8-运行测试自检与打包)
 9. [已知平台坑与排错手册](#9-已知平台坑与排错手册)
-10. [变更日志（Changelog）](#10-变更日志changelog)
+10. [多语言（zh-CN / en-US）与 Git 维护规范](#10-多语言zh-cn--en-us与-git-维护规范)
+11. [变更日志（Changelog）](#11-变更日志changelog)
 
 ---
 
@@ -68,9 +76,12 @@ NetScope 是面向 Windows 的原生深色桌面网络分析工作台（PySide6 
 ├── run_netscope.bat              # 源码无控制台启动
 ├── run_console.bat               # 源码带控制台日志启动
 ├── build_exe.bat                 # 一键调用 tools/build_package.py 打包
+├── .gitignore                    # Git 忽略规则（忽略虚拟环境/打包产物/第三方大文件/本地诊断数据）
 ├── netscope/
 │   ├── __init__.py               # APP_NAME / APP_TITLE / __version__
-│   ├── config.py                 # %APPDATA%\NetScope 目录、settings.json 读写（原子替换）、默认值
+│   ├── i18n.py                   # 多语言核心（语言优先级、set_language 通知、tr() 三层回退 + 多行翻译）
+│   ├── i18n_en.py / i18n_en_*.py # en-US 英文词典（core / pages / backend / templates / extra 合并加载）
+│   ├── config.py                 # %APPDATA%\NetScope 目录、settings.json 读写（原子替换）、默认值（含 language）
 │   ├── models.py                 # HostInfo / PortInfo / ConnectionInfo / InterfaceInfo / Finding / NmapReport 等纯数据模型
 │   ├── utils.py                  # 目标/端口解析、编码解码（UTF-8→OEM→MBCS）、run_capture、Nmap/Npcap 路径与权限检测
 │   ├── oui.py                    # OUI 厂商库（离线 Nmap 前缀库 + 可选 IEEE 在线合并 + 本地随机 MAC 识别）
@@ -384,14 +395,19 @@ python -m venv .venv
 run_netscope.bat        # pythonw 无黑框
 run_console.bat         # 带控制台日志
 
-# 自检（后端 + 全部 10 个 UI 页面实例化，不弹窗）
+# 自检（后端 + 全部 10 个 UI 页面实例化，且自动在 zh-CN 与 en-US 下各构造验证一遍，不弹窗、不改用户 settings.json）
 .venv/Scripts/python.exe -X utf8 main.py --self-check
+.venv/Scripts/python.exe -X utf8 main.py --lang en-US --self-check   # 也可指定启动语言（--lang zh-CN / en-US）
 
-# 全部单元测试（含 UI 规范守护 test_ui_rules.py，测试隔离 tmp_path 不碰真实情报库）
-PYTHONPATH=. .venv/Scripts/python.exe -X utf8 -m pytest tests/test_core.py tests/test_vuln_intel.py tests/test_ui_rules.py -v
+# 全部单元测试（47 项：核心、漏洞情报、UI 规范、性能护栏、UI 线程隔离、多语言一致性）
+.venv/Scripts/python.exe -X utf8 -m pytest tests/ -q
 
-# 全页面真实中文字体视觉审查（不弹窗，输出截图到 screenshots/v12_*.png 并校验每页 ≤1 个 primary）
-.venv/Scripts/python.exe -u -X utf8 tools/ui_visual_review.py
+# 全页面真实字体视觉审查（原生 windows QPA + WA_DontShowOnScreen，不弹窗，输出到 screenshots/i18n_<lang>_*.png）
+.venv/Scripts/python.exe -u -X utf8 tools/ui_visual_review_i18n.py --lang zh-CN
+.venv/Scripts/python.exe -u -X utf8 tools/ui_visual_review_i18n.py --lang en-US
+
+# 词典静态覆盖率检查（重复键、空译文、占位符数量一致性）
+.venv/Scripts/python.exe -X utf8 tools/i18n_coverage.py
 ```
 
 ### 8.2 界面真实渲染与端到端验证
@@ -433,9 +449,91 @@ PYTHONPATH=. .venv/Scripts/python.exe -X utf8 -m pytest tests/test_core.py tests
 
 ---
 
-## 10. 变更日志（Changelog）
+## 10. 多语言（zh-CN / en-US）与 Git 维护规范
+
+### 10.1 多语言架构
+
+**设计取舍**：全项目 UI 文案约 2600+ 处（静态字符串、f-string 动态模板、后端 Finding/OS 文案、多行详情面板），逐处改写为 `T()` 调用不仅改动面巨大，而且容易漏掉数据驱动的表格单元格和拼接文本。因此采用**“Qt 显示边界翻译层 + 三层词典回退 + 局部显式 `tr()`”**方案：
+
+1. **语言代码与优先级**：支持 `zh-CN`（默认中文）、`en-US`（英文）。启动语言优先级：`--lang` 命令行参数 > 环境变量 `NETSCOPE_LANG` > `settings.json` 的 `language` > `i18n.system_default_language()`（调用 Win32 `GetUserDefaultUILanguage()`，中文系统→`zh-CN`，其它→`en-US`）。
+2. **运行时切换立即生效**：在【设置与诊断 → 界面语言 / Language】选择后调用 `ctx.set_language(code)` → 后台异步写 `settings.json`（保留用户偏好）→ 发出 `ctx.language_changed` → `MainWindow.rebuild_ui()` 停掉旧页任务/定时器、断开 `ctx` 信号、销毁旧中央控件并**按新语言重建全部 10 个页面**，自动恢复之前所在的 `current_page_key`（窗口位置与滚动偏好之外的页面状态干净重建）。无需重启进程。
+3. **显示边界翻译层 `netscope/ui/i18n_qt.py`**：
+   - `install_qt_translator()` 在 `QApplication` 创建后、任何窗口构造前调用一次（幂等 `_INSTALLED` 守卫）。
+   - 包装 Qt 控件文本入口（构造函数参数、`QLabel/QAbstractButton.setText`、`setToolTip`、`setPlaceholderText`、`setWindowTitle`、`QComboBox.addItem/addItems/setCurrentText`、`QTabWidget.addTab`、`QMenu.addAction`、action 文本、`QListWidgetItem`/`QTreeWidgetItem`/`QTableWidgetItem` 构造与 `setText`、`QTableWidget.setHorizontalHeaderLabels`、`QPlainTextEdit/QTextEdit.setPlainText`、`QStatusBar.showMessage`、`QFormLayout.addRow` 字符串标签、`QMessageBox.information/warning/question/critical` 静态弹窗与实例方法、`QFileDialog` 默认标题/按钮）。语言为 `zh-CN` 时直接透传（零额外开销）；为 `en-US` 时先翻译再写入控件。
+   - 自定义绘制文本（`TrafficChart` 图例/坐标、`LogoHeader`、进度标签）不经过 Qt 控件 API，在源码处显式调用 `tr()`。
+   - **先翻译、后省略**：`hosts.py`、`vuln_scan.py`、`cli_tools.py` 的 `elidedText` 一律先 `tr()` 再按像素省略，避免中文被截断成带 `…` 的残句导致模板无法命中。
+4. **三层翻译回退 `netscope/i18n.py`**（`tr(text)`）：
+   - 第 1 层 **整句词典 `TRANSLATIONS`**（精确匹配，含首尾空格保留逻辑）；
+   - 第 2 层 **动态模板 `TEMPLATES`**（把 `'{}'` 占位符转为 `(.*?)` 可空惰性正则、`re.DOTALL` 编译，按正则长度降序匹配；捕获到的每组片段递归 `tr(g)` 翻译后再 `out.format(*groups)`，支持相邻 `{}{}` 与多行模板）；
+   - 第 3 层 **术语片段 `SEGMENTS`**（最长 key 优先的确定性替换，处理字段标签如 `置信度：`、`状态：` 或编号前缀 `1. …` 等混合串）；
+   - 若仍未完全覆盖且含换行符 `\n`，则**逐行递归翻译**再拼接（保留空行）；最后 `_normalize_en_punct()` 把残留全角标点归一化为英文半角标点。
+5. **业务逻辑与翻译解耦**：
+   - `QComboBox.addItem(text, userData)` 会把中文原文存入自定义角色 `ZH_ROLE`（`Qt.UserRole + 57`）。
+   - 业务代码读取下拉框当前值做判断时统一用 `i18n_qt.original_text(combo)`（返回中文原文），`original_text_list_item`/`original_list_item_text` 同理用于列表项。已覆盖 `connections`（状态/进程/协议筛选）、`hosts`（OS 筛选、`[虚拟网卡]` 判断）、`intel_summary`（资产筛选）、`cli_tools`（CLI 下拉参数须传中文值给后端构建器）、`nmap_page`（ping_combo）。
+   - `setCurrentText("中文原文")` 在英文界面下若找不到英文文本，会自动回退按 `ZH_ROLE` 匹配中文原文并选中对应项。
+6. **词典文件组织**（`netscope/i18n_en.py` 的 `reload()` 按顺序合并：`templates` → `backend` → `core` → `pages` → `extra`，后者覆盖前者）：
+   - `i18n_en_core.py`：主窗口、通用控件、授权确认、通用按钮/状态；
+   - `i18n_en_pages.py`：10 个业务页面的标签、表头、提示与弹窗文案；
+   - `i18n_en_backend.py`：CLI 目录描述/帮助、Nmap 预设、OS 推断、基线审计规则与漏洞标题/描述/修复建议、报告文案；
+   - `i18n_en_templates.py`：f-string `{}` 模板；
+   - `i18n_en_extra.py`：补充词条（最后合并、优先级最高）。**维护规则：补充词条一律写进已有 dict 字面量或用 `TRANSLATIONS.update({...})` / `TEMPLATES.update({...})` / `SEGMENTS.update({...})`，绝不能在文件后部写第二个同名 `X: dict = {...}` 赋值——那会把前面几百条整体覆盖掉（本次开发实测踩坑并已在 `tests/test_i18n.py` 加数量护栏）。**
+7. **Qt 助记符 `&` 与原生语言名称约定**：
+   - 英文译文中若出现 `" & "`，Qt 会把 `&` 解释为快捷键助记符并隐藏（界面显示成下划线）。`prepare_translations()` 会自动把译文中的 `" & "` 替换为 `" / "`，并有单元测试强制断言 `TRANSLATIONS` 不含 `" & "`。
+   - 语言选择器自身的原生语言名 `"简体中文 (zh-CN)"` 按国际惯例保持原文不翻译；双语标题 `"Language / 界面语言"` 刻意保留双语方便用户在错误语言下也能找到切换入口。
+   - **不翻译的内容**：用户自定义备注/名称、Windows 网卡名（如“以太网 2”）、IP/MAC/时间戳、命令行参数（`-sS`、目标 IP）、历史时间线原始记录等动态业务数据（界面框架仍全部翻译）。英文模式下检查脚本实测 1159 条可见文本中除上述 10 条数据/原生语言名外全部英文化，视觉审查脚本对 10 页的 `QPushButton/QLabel` 检查 `cjk_labels=0`。
+8. **字体兼容**：英文界面主字体设为 `Segoe UI`，中文为 `Microsoft YaHei UI`，均通过 `QFont.setFamilies` 设置回退字体族，保证未预装中文字体的英文 Windows 也能正常显示（中文用雅黑、英文用 Segoe UI）。
+
+### 10.2 QThread 与异步回调生命周期红线（多语言重建暴露的底层隐患修复）
+
+在开发“切换语言重建页面”时发现：原先 `FunctionWorker`/`StreamProcessWorker` 的 `parent` 设为页面控件，页面被 `deleteLater()` 时若线程尚未跑完（`cancel()` 只置标志不等待），Qt 会直接销毁运行中的子 `QThread`（原生崩溃，全量 pytest 偶发 exit=139 访问违例）。v1.3.0 统一根治：
+
+- `start_function_worker` / `start_stream_worker` 创建 worker 时一律 `parent=None`，由 `AppContext._active_threads` 强引用持有，在 **`QThread.finished`**（`run()` 完全返回之后）再执行 `w.deleteLater()`，并从 `_active_threads` 移除（闭包只持有 `weakref`，不产生引用环）。
+- `AppContext` 注册给 `SystemInventory` 的刷新监听器使用 `weakref.ref(self)`，避免 `SystemInventory._listeners` 强引用 `AppContext` 导致其永远无法被回收。
+- 后台任务回主线程的统一入口 `_dispatch_intel_done` 与 `submit_findings_and_hosts` 内部回调，在调用 `on_done` 前用 `_callback_target_alive(cb)` 检查绑定方法 `__self__` 与闭包单元格中的所有 `QObject` 是否仍 `shiboken6.isValid`——旧页面已销毁的迟到回调直接丢弃。
+- `BasePage.shutdown_for_destroy(wait_budget_ms=1200)`：置 `_tearing_down=True`（`run_task`/`run_process` 的全部回调包装器检查此标志直接短路）→ 停掉页面所有 `QTimer` → `safe_cancel` 全部 worker → 断开其 `result/progress/error/event/line/finished_code` 业务信号（保留 `finished` 自回收连接）→ 在共享时间预算内 `w.wait()` 有限等待。`MainWindow.rebuild_ui()` 在销毁旧页面前逐页调用该方法。
+
+### 10.3 Git 仓库规范
+
+- 仓库位置：项目根目录 `D:\AI_WorkFloder\spaces\2026_12_24_16-57-57`（分支 `main`）。
+- 基线提交：`99c1f42 chore: 初始化 git 仓库并提交 v1.2.1 基线`（在 i18n 改造前创建，便于回滚对比）。
+- `.gitignore` 忽略：Python 缓存与虚拟环境（`.venv/`、`__pycache__/`、`.pytest_cache/`）、打包产物（`dist/`、`build/`、`tools/NetScope.spec`、生成的 `assets/netscope.ico`）、大体积第三方二进制（`vendor_tools/`、`vendor_drivers/`，由打包/准备脚本下载并校验 SHA256）、本地运行数据与含内网信息的备份/诊断/截图（`backups/`、`diag_dumps/`、`diag_*.txt`、`reports_preview/`、`screenshots/`、`*.log`、`.i18n_*`）及工具本地状态（`.workbuddy/`、IDE 配置、`.DS_Store`、`Thumbs.db`、`*.miora`）。
+- 提交纪律：**每完成一次独立修改并验证通过就立即提交**（中文 commit message，建议使用 `feat:` / `fix:` / `docs:` / `test:` / `chore:` 前缀），每次修改同步更新本文档后再提交。
+
+## 11. 变更日志（Changelog）
 
 > 格式约定：每次修改追加一行或一个小节，记录日期、版本、修改范围、关键文件与验证结果。最新记录在最上方。
+
+### v1.3.0 — 2026-12-27（多语言支持 zh-CN / en-US + Git 仓库初始化 + QThread/页面重建生命周期加固）
+
+- **需求来源**：用户要求“创建 git 存储库，每一次修改都进行提交，配置好 .gitignore；同时添加多语言支持（zh-CN / en-US）”。
+- **Git 初始化与基线**：
+  - 在工程根目录 `git init -b main`，编写完整 `.gitignore`（忽略虚拟环境、打包目录、第三方二进制 `vendor_*`、诊断/备份/日志/截图、`.workbuddy/` 等）。
+  - 提交基线 `99c1f42 chore: 初始化 git 仓库并提交 v1.2.1 基线`（共跟踪 62 个源码/测试/脚本/文档文件）。后续每次修改均单独 commit。
+- **多语言核心与词典（新增文件）**：
+  - `netscope/i18n.py`：`LANG_ZH/LANG_EN`、优先级解析（`--lang` > `NETSCOPE_LANG` > `settings.json` > Win32 系统 UI 语言）、`set_language` 与监听器、`tr()` 三层回退（整句→模板正则→术语片段）+ 多行按行翻译 + 编号前缀回退 + 全角标点归一 + 译文 ` & ` 清理。
+  - `netscope/i18n_en.py` 与 `i18n_en_core.py`、`i18n_en_pages.py`、`i18n_en_backend.py`、`i18n_en_templates.py`、`i18n_en_extra.py`：汇总后整句词典 **1700+ 条**、动态模板 **480+ 条**、术语片段 **50+ 条**；修复了 `extra` 中第二个 `TEMPLATES` 赋值覆盖前块的问题，并在测试中加数量断言。
+  - `netscope/ui/i18n_qt.py`：Qt 控件文本显示边界统一翻译（含 `setPlainText` 多行详情、`QFormLayout.addRow`、`QMessageBox`、`QFileDialog`、`QComboBox` 等）；`ZH_ROLE` 保存原文 + `original_text()` / `original_list_item_text()` 供业务逻辑读取中文原值；`setCurrentText` 支持中文原文回退匹配。
+- **配置、入口、设置页与运行时重建**：
+  - `netscope/config.py`：`DEFAULT_SETTINGS` 新增 `"language": "zh-CN"`。
+  - `main.py`：新增 `--lang {zh-CN,en-US}` 参数（注入 `NETSCOPE_LANG` 并在 `AppContext` 读取前生效）；`install_qt_translator()` 在任何控件创建前安装；按语言选择字体（`Segoe UI` / `Microsoft YaHei UI` 回退族）；`--self-check` 同步安装词典与翻译层。
+  - `netscope/ui/state.py`：`AppContext` 加载并规范化语言、`language_changed = Signal(str)` 信号与 `set_language()`（更新内存与 `i18n`、异步持久化、发信号）；同时落地本节 10.2 的 QThread 去页面 parent 化、弱引用监听、回调存活检查。
+  - `netscope/ui/pages/settings.py`：新增“界面语言 / Language”卡片与下拉框（`简体中文 (zh-CN)` / `English (en-US)`），切换立即生效无需重启。
+  - `netscope/ui/main_window.py`：抽出 `_build_ui()` / `_connect_ctx()` / `_disconnect_ctx()` / `rebuild_ui()`，监听 `language_changed` 实时重建全部页面并恢复当前页；窗口标题 `tr(APP_TITLE)`；自绘 `LogoHeader` 调用 `tr()`；顶栏 Nmap/Npcap/权限 HTML 状态条片段显式 `tr()`；`rebuild_ui` 使用 `shutdown_for_destroy()`。
+- **业务逻辑解耦与英文排版适配**：
+  - `connections.py`、`hosts.py`、`intel_summary.py`、`nmap_page.py`、`cli_tools.py`：业务判断读取控件文本处改用 `original_text()` / `original_list_item_text()`（保证英文界面下筛选协议、进程、OS、CLI 下拉参数、Ping 方式与中文界面结果完全一致）。
+  - 自绘文本与省略顺序：`widgets.py`（`TrafficChart` 等自绘文字 `tr()`）、`vuln_scan.py`（`_set_progress_text` 先 `tr()` 后 `elidedText`）、`nmap_page.py`（参数预览 `tr('[参数需完善]')` 与 `tr(str(exc))`）。
+  - 列宽/紧凑标签微调（避免英文表头被挤成残字）：`dashboard.py`（风险等级列 46→78px）、`finding_widgets.py`（严重度/状态列宽调整、详情字段显式 `_tr()`）、`hosts.py`（置信/匹配与延迟列宽）、`intel_summary.py`（右表与资产表列宽）；`多工具漏洞扫描` 英译采用紧凑 `"Vulnerability Scan"` 避免侧栏截断；`QThread`/`MainWindow` 默认页标题等保持同步。
+  - `netscope/selfcheck.py`：自检自动在 `zh-CN` 与 `en-US` 下分别重建主窗口并遍历 10 个页面（仅内存切换 `i18n.set_language` + `win.rebuild_ui()`，不写用户 `settings.json`）。
+  - `tools/build_package.py`：把 `netscope.i18n` 及全部词典子模块、`netscope.ui.i18n_qt` 显式加入 PyInstaller `--hidden-import`，确保冻结后词典完整。
+- **测试与工具**：
+  - 新增 `tests/test_i18n.py`（8 项：代码归一、优先级、监听器通知、词典非空/无 ` & `/模板占位符一致与数量护栏、`tr()` 双语言行为、Qt 边界翻译与 `original_text` 回退与多行 `setPlainText`、运行时切换重建 MainWindow 并切回、跨语言扫描命令参数完全一致）。
+  - 新增 `tools/i18n_coverage.py`（词典覆盖率与空译文/重复键静态扫描）、`tools/i18n_ui_check.py`（英文界面全控件中文残留抽查）、`tools/ui_visual_review_i18n.py`（原生 Windows 字体分别渲染 zh-CN / en-US 十页截图并检查每页主按钮数与固定控件零中文残留）。
+  - `tests/test_ui_isolation.py` 页面销毁改用 `shutdown_for_destroy()`；`inventory.py` `get_interfaces` 让 `_routes`/`_ipconfig` 共用同一个 0.8s 等待 deadline（消除两次 0.8s 叠加超过 1.6s 护栏的偶发失败）。
+- **验证证据**：
+  - `pytest tests/ -q` 连续多轮全量通过：**47 passed**（含新增 8 项 i18n 测试），无 exit=139 原生崩溃（修复 QThread parent 后连续 3+2 轮全过）。
+  - `main.py --self-check` 与 `main.py --lang en-US --self-check`：均 `ok: true`，`ui_check.languages_checked = {'zh-CN': {'pages': 10, 'ok': True}, 'en-US': {'pages': 10, 'ok': True}}`，`errors: []`，且运行后用户真实 `settings.json` 未被写入 `language`。
+  - 原生 Windows 字体视觉审查：`ui_visual_review_i18n.py --lang en-US` 与 `--lang zh-CN` 均 **退出码 0**，10 页 `primary` 主按钮数量严格符合 v1.2.0 规范，英文 10 页所有可见 `QPushButton/QLabel` **零中文残留**（`cjk_labels=0`）；抽查 dashboard/vuln/device/nmap/hosts/intel/cli/settings 截图确认排版清晰无挤压乱码。
+  - 打包与冻结版双语验证结果：见打包完成后补充记录。
 
 ### v1.2.1 — 2026-12-26（热修复：全端口扫描后设备分析台卡死数分钟又自恢复）
 - **事故现象与现场取证**：
