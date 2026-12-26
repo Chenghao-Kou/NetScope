@@ -533,7 +533,16 @@ run_console.bat         # 带控制台日志
   - `pytest tests/ -q` 连续多轮全量通过：**47 passed**（含新增 8 项 i18n 测试），无 exit=139 原生崩溃（修复 QThread parent 后连续 3+2 轮全过）。
   - `main.py --self-check` 与 `main.py --lang en-US --self-check`：均 `ok: true`，`ui_check.languages_checked = {'zh-CN': {'pages': 10, 'ok': True}, 'en-US': {'pages': 10, 'ok': True}}`，`errors: []`，且运行后用户真实 `settings.json` 未被写入 `language`。
   - 原生 Windows 字体视觉审查：`ui_visual_review_i18n.py --lang en-US` 与 `--lang zh-CN` 均 **退出码 0**，10 页 `primary` 主按钮数量严格符合 v1.2.0 规范，英文 10 页所有可见 `QPushButton/QLabel` **零中文残留**（`cjk_labels=0`）；抽查 dashboard/vuln/device/nmap/hosts/intel/cli/settings 截图确认排版清晰无挤压乱码。
-  - 打包与冻结版双语验证结果：见打包完成后补充记录。
+  - **打包与冻结版真机双语验证**：
+    - 产物：`dist\NetScope-v1.3.0-win64-bundled-Nmap.zip`（140.4 MB）与 `dist\NetScope\NetScope.exe`（便携目录 338.4 MB，含随包 Nmap 7.98 / Nuclei 3.11.1 + 14,633 模板 / fscan 2.2.4 / Npcap 1.83 安装器）；`tools/build_package.py` 已显式加入全部 i18n 隐藏导入，打包过程内置自检 `selfcheck_ok: true`、随包 Nmap ARP 获取网关 MAC 成功（`24:5A:5F:DD:AF:E2`）。
+    - 新增 `tools/verify_frozen_i18n.py` 纯 Win32 真机验证（零 PowerShell/编码依赖）：默认启动窗口标题实测 `"NetScope 网络分析工作台  v1.3.0"`，`SendMessageTimeoutW(WM_NULL)` 探测响应正常，`WM_CLOSE` 优雅退出码 **0**；`--lang en-US` 启动窗口标题实测 `"NetScope Network Analysis Workbench  v1.3.0"`，同样响应正常、退出码 **0**。
+    - 冻结版 `--lang en-US --self-check`：`rc=0`、`version=1.3.0`、`ok=true`，`languages_checked` 中 zh-CN 与 en-US 各 10 页全部 `ok: true`。
+    - 全部验证结束后用户真实 `%APPDATA%\NetScope\settings.json` 的 `language` 字段保持未写入（`before == after == None`），无测试污染。
+  - **Git 提交记录**（分支 `main`）：
+    - `99c1f42` `chore: 初始化 git 仓库并提交 v1.2.1 基线`
+    - `d0d8c46` `feat(i18n): 新增多语言核心、英文词典与 Qt 显示边界翻译层`
+    - `1166e13` `feat(i18n): 接入设置页语言切换与运行时界面重建，加固 QThread 生命周期与回调存活检查`
+    - `1dadf8b` `chore(release): 升级版本至 v1.3.0，更新开发文档与使用说明（多语言与 Git 规范）`
 
 ### v1.2.1 — 2026-12-26（热修复：全端口扫描后设备分析台卡死数分钟又自恢复）
 - **事故现象与现场取证**：
