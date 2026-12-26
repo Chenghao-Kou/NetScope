@@ -134,7 +134,8 @@ class DashboardPage(BasePage):
         risk_lay = QVBoxLayout(risk_w)
         risk_lay.setContentsMargins(6, 8, 6, 6)
         self.risk_table = DataTable(["等级", "风险标题", "目标 IP"], multi=False, stretch_last=False)
-        self.risk_table.set_default_widths([46, 230, 110])
+        # 首列“等级/Severity”宽度兼顾英文表头（46px 会把 Severity 挤成残字）
+        self.risk_table.set_default_widths([78, 230, 110])
         self.risk_table.horizontalHeader().setStretchLastSection(True)
         self.risk_table.doubleClicked.connect(lambda _i: self.ctx.navigate_requested.emit("intel"))
         risk_lay.addWidget(self.risk_table, 1)

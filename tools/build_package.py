@@ -61,6 +61,21 @@ def run_pyinstaller(ico_path: Path) -> Path:
         "gvm",
         "--hidden-import",
         "lxml.etree",
+        # 多语言模块显式列入隐藏导入，避免词典子模块在打包后缺失
+        *[
+            arg
+            for mod in (
+                "netscope.i18n",
+                "netscope.i18n_en",
+                "netscope.i18n_en_core",
+                "netscope.i18n_en_pages",
+                "netscope.i18n_en_backend",
+                "netscope.i18n_en_templates",
+                "netscope.i18n_en_extra",
+                "netscope.ui.i18n_qt",
+            )
+            for arg in ("--hidden-import", mod)
+        ],
         str(ROOT / "main.py"),
     ]
     print("[2/6] 运行 PyInstaller（约 1-3 分钟）…", flush=True)

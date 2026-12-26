@@ -1,7 +1,9 @@
 """业务页面基类 BasePage 与后台任务生命周期辅助。
 
 所有页面继承 BasePage 后通过 self.root（QVBoxLayout）放置控件；
-页面发起的 QThread worker 与外部进程 worker 统一由基类登记，页面销毁时随 Qt 对象树释放。
+页面发起的 QThread worker 统一由基类登记到 self._fn_workers / self._proc_workers，
+同时由 AppContext._active_threads 持有（QThread 的 Qt parent 为 None，绝不随页面控件直接删除）。
+页面销毁前（如运行时切换语言重建界面）必须调用 `shutdown_for_destroy()` 做安全收尾。
 """
 
 from __future__ import annotations
@@ -10,7 +12,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from PySide6.QtCore import Qt
+import shiboken6
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QFileDialog, QLabel, QMessageBox, QVBoxLayout, QWidget
 
 from ..models import HostInfo
@@ -46,11 +49,26 @@ class BasePage(QWidget):
         self.ctx = ctx
         self._fn_workers: list[FunctionWorker] = []
         self._proc_workers: list[StreamProcessWorker] = []
+        # 销毁中标记：置 True 后本页面发起的所有后台回调一律短路返回，绝不触碰已销毁控件
+        self._tearing_down: bool = False
         self._task_started_at: float = 0.0
         self.root = QVBoxLayout(self)
         # 页面标题与副标题统一由 MainWindow 顶栏展示，内容区不再重复绘制大标题
         self.root.setContentsMargins(20, 14, 20, 12)
         self.root.setSpacing(11)
+
+    def _guard_cb(self, cb):
+        """包装页面回调：若页面已进入销毁流程或 C++ 对象已失效，直接丢弃回调。"""
+
+        if cb is None:
+            return None
+
+        def _wrapped(*args, **kwargs):
+            if self._tearing_down or not shiboken6.isValid(self):
+                return None
+            return cb(*args, **kwargs)
+
+        return _wrapped
 
     def run_task(
         self,
@@ -62,16 +80,28 @@ class BasePage(QWidget):
         on_event=None,
     ) -> FunctionWorker:
         def _result(value: Any) -> None:
+            if self._tearing_down or not shiboken6.isValid(self):
+                return
             if on_result is not None:
                 on_result(value)
 
         def _err(msg: str) -> None:
+            if self._tearing_down or not shiboken6.isValid(self):
+                return
             if on_error is not None:
                 on_error(msg)
             else:
                 QMessageBox.warning(self, "操作未完成", msg)
 
-        w = self.ctx.start_function_worker(fn, self, _result, on_progress, _err, pass_emitter, on_event)
+        w = self.ctx.start_function_worker(
+            fn,
+            self,
+            _result,
+            self._guard_cb(on_progress),
+            _err,
+            pass_emitter,
+            self._guard_cb(on_event),
+        )
         self._fn_workers.append(w)
         w.finished.connect(lambda: self._forget(self._fn_workers, w))
         return w
@@ -87,16 +117,28 @@ class BasePage(QWidget):
     ) -> StreamProcessWorker:
         def _fin(code: int, elapsed: float, cancelled: bool) -> None:
             self._forget(self._proc_workers, w)
+            if self._tearing_down or not shiboken6.isValid(self):
+                return
             if on_finished is not None:
                 on_finished(code, elapsed, cancelled)
 
         def _fail(msg: str) -> None:
+            if self._tearing_down or not shiboken6.isValid(self):
+                return
             if on_failed is not None:
                 on_failed(msg)
             else:
                 QMessageBox.warning(self, "无法启动程序", msg)
 
-        w = self.ctx.start_stream_worker(command, self, cwd=cwd, extra_env=extra_env, on_line=on_line, on_finished=_fin, on_failed=_fail)
+        w = self.ctx.start_stream_worker(
+            command,
+            self,
+            cwd=cwd,
+            extra_env=extra_env,
+            on_line=self._guard_cb(on_line),
+            on_finished=_fin,
+            on_failed=_fail,
+        )
         self._proc_workers.append(w)
         return w
 
@@ -116,6 +158,55 @@ class BasePage(QWidget):
             safe_cancel(w)
         for w in list(self._proc_workers):
             safe_cancel(w)
+
+    def shutdown_for_destroy(self, wait_budget_ms: int = 1200) -> None:
+        """页面即将从控件树移除并销毁前调用（典型场景：运行时切换语言 rebuild_ui）。
+
+        步骤：
+        1. 立即停止本页面全部 QTimer，防止定时器在销毁过程中触发刷新；
+        2. 置 `_tearing_down = True`，让所有异步回调（含后台队列回调）立即短路；
+        3. 取消所有运行中的 worker 并断开它们的业务信号（保留 finished 清理信号，使 worker 能自行回收）；
+        4. 在共享时间预算内有限等待线程退出（不强杀线程）；超时未退出的线程已独立持有且无 Qt 父对象，
+           自然结束后由 `AppContext` 的 finished 回调回收，绝不会出现 `QThread destroyed while running`。
+        """
+
+        self._tearing_down = True
+        try:
+            for timer in self.findChildren(QTimer):
+                try:
+                    timer.stop()
+                except RuntimeError:
+                    pass
+        except RuntimeError:
+            pass
+
+        workers = [w for w in (*list(self._fn_workers), *list(self._proc_workers)) if safe_running(w)]
+        for w in workers:
+            safe_cancel(w)
+        for w in workers:
+            for sig_name in ("result", "progress", "error", "event", "line", "finished_code", "failed_to_start"):
+                sig = getattr(w, sig_name, None)
+                if sig is None:
+                    continue
+                try:
+                    sig.disconnect()
+                except (RuntimeError, TypeError):
+                    pass
+
+        deadline = time.monotonic() + max(0.05, wait_budget_ms / 1000.0)
+        for w in workers:
+            if not safe_running(w):
+                continue
+            remain_ms = max(0, int((deadline - time.monotonic()) * 1000))
+            if remain_ms <= 0:
+                break
+            try:
+                w.wait(remain_ms)
+            except RuntimeError:
+                pass
+
+        self._fn_workers.clear()
+        self._proc_workers.clear()
 
     def run_export_async(
         self,

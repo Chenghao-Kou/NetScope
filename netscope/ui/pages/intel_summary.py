@@ -28,6 +28,7 @@ from ...intel_reports import export_findings, export_global_intel_report
 from ...models import HostInfo
 from ...utils import ip_sort_key, open_path_in_explorer
 from ..base_page import BasePage, safe_running
+from ..i18n_qt import original_text
 from ..finding_widgets import FindingBrowserWidget
 from ..widgets import Card, DataTable, StatCard, choose_save_path, make_button, make_check
 
@@ -118,13 +119,13 @@ class IntelSummaryPage(BasePage):
 
         tp_card = Card("内网常见端口 Top")
         self.top_ports_table = DataTable(["端口", "服务", "设备数"], multi=False, stretch_last=True)
-        self.top_ports_table.set_default_widths([52, 84, 46])
+        self.top_ports_table.set_default_widths([52, 96, 54])
         tp_card.body.addWidget(self.top_ports_table)
         mid.addWidget(tp_card, 3)
 
         th_card = Card("风险密度最高设备")
         self.top_risk_table = DataTable(["IP / 名称", "严+高", "分值"], multi=False, stretch_last=True)
-        self.top_risk_table.set_default_widths([104, 50, 46])
+        self.top_risk_table.set_default_widths([104, 46, 56])
         self.top_risk_table.doubleClicked.connect(self._jump_risk_host)
         th_card.body.addWidget(self.top_risk_table)
         mid.addWidget(th_card, 4)
@@ -156,7 +157,7 @@ class IntelSummaryPage(BasePage):
             ["IP", "自定义名称", "主机名", "MAC / 厂商", "操作系统", "状态", "开放端口", "严重+高危", "活动风险", "最近入库"],
             multi=False, stretch_last=False,
         )
-        self.asset_table.set_default_widths([118, 105, 118, 178, 190, 76, 165, 72, 65, 108])
+        self.asset_table.set_default_widths([118, 105, 118, 178, 190, 76, 150, 96, 90, 110])
         self.asset_table.horizontalHeader().setStretchLastSection(True)
         self.asset_table.doubleClicked.connect(self._open_asset_device)
         self.asset_table.add_extra_action("在设备分析台中打开", self._open_selected_assets)
@@ -258,7 +259,7 @@ class IntelSummaryPage(BasePage):
 
     def _load_assets_table(self) -> None:
         q = self.asset_search.text().strip().lower()
-        mode = self.asset_filter.currentText()
+        mode = original_text(self.asset_filter)
         out = []
         for d in self.ctx.intel.list_devices():
             if mode == "仅主动在线" and d["status"] != "up":

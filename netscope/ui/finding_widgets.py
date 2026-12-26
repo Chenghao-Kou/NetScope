@@ -81,7 +81,7 @@ class FindingBrowserWidget(QWidget):
         self.search_edit.textChanged.connect(self.reload)
 
         self.table = DataTable(["等级", "主机", "端口", "漏洞标题 / CVE", "来源工具 / 置信", "CVSS", "状态"], multi=False, stretch_last=False)
-        self.table.set_default_widths([58, 108, 52, 285, 175, 52, 72])
+        self.table.set_default_widths([78, 108, 56, 275, 175, 58, 80])
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemSelectionChanged.connect(self._update_detail)
         self.table.doubleClicked.connect(lambda _i: self._jump_device())
@@ -197,9 +197,11 @@ class FindingBrowserWidget(QWidget):
             return
         self.detail_title.setText(f"[{SEVERITY_CN.get(f.severity, f.severity)}] {f.title}")
         self.cve_btn.setEnabled(bool(f.cve_ids))
-        sev_cn = SEVERITY_CN.get(f.severity, f.severity)
-        st_cn = {"open": "待处理", "ignored": "已忽略（已知风险）", "resolved": "已标记修复"}.get(f.status, f.status)
-        cross_txt = f"是（{len(f.tools)} 个工具交叉命中）" if f.cross_validated else "否（单工具报告）"
+        from ..i18n import tr as _tr
+
+        sev_cn = _tr(SEVERITY_CN.get(f.severity, f.severity))
+        st_cn = _tr({"open": "待处理", "ignored": "已忽略（已知风险）", "resolved": "已标记修复"}.get(f.status, f.status))
+        cross_txt = _tr(f"是（{len(f.tools)} 个工具交叉命中）") if f.cross_validated else _tr("否（单工具报告）")
         lines = [
             f"风险 UID: {f.uid}    等级: {sev_cn}    CVSS: {f.cvss if f.cvss is not None else '—'}",
             f"位置: {f.host}:{f.port or '—'}/{f.protocol}    规则/模板: {f.rule_id}",

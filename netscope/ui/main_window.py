@@ -5,6 +5,11 @@
 - 顶栏左侧是全局唯一的页面标题与副标题（各业务页面内部不再重复绘制大标题）；
 - 顶栏右侧环境状态收敛为一个可点击的状态条（点击直达设置与诊断页），与授权开关、管理员按钮并列；
 - 状态栏右侧常驻情报池摘要（情报设备数 / 待处理风险数），点击直达情报汇总中心。
+
+多语言（v1.3.0）：
+- `_build_ui()` 把全部界面构建集中在一处且可重复执行；`rebuild_ui()` 先断开旧页面与 ctx 的信号连接，
+  再销毁旧中央控件并重新构建，用于运行时切换语言（zh-CN / en-US）后让所有文案（含动态刷新文本）
+  按新语言重新生成。窗口几何、当前页面与侧栏折叠状态在重建前后保持不变。
 """
 
 from __future__ import annotations
@@ -25,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import APP_TITLE, __version__
+from ..i18n import tr
 from ..utils import is_admin
 from .icons import app_icon, icon, render_app_pixmap
 from .state import AppContext
@@ -90,7 +96,8 @@ class LogoHeader(QWidget):
             font.setBold(False)
             p.setFont(font)
             p.setPen(Qt.GlobalColor.gray)
-            p.drawText(71, 50, "网络分析工作台")
+            # 自绘文本不经过 Qt 控件翻译层，需显式调用 tr() 以支持英文界面
+            p.drawText(71, 50, tr("网络分析工作台"))
         p.end()
 
 
@@ -125,13 +132,46 @@ class MainWindow(QMainWindow):
     def __init__(self, ctx: AppContext, parent=None) -> None:
         super().__init__(parent)
         self.ctx = ctx
-        self.setWindowTitle(f"{APP_TITLE}  v{__version__}")
         self.setWindowIcon(app_icon())
         self.resize(1440, 900)
         self.setMinimumSize(1160, 740)
         self.sidebar_collapsed = False
         self._auth_sync = False
         self.current_page_key = "dashboard"
+        # 记录主窗口对 ctx 信号的全部连接，语言切换重建界面时逐条断开，避免旧页面被信号回调访问
+        self._ctx_conns: list[tuple[object, object]] = []
+        self._built = False
+
+        self._build_ui()
+
+        # 启动后自动后台收集本机上下文与历史扫描报告（不弹窗、不打扰当前页面）
+        self._startup_worker = None
+        QTimer.singleShot(1200, self._start_background_auto_collect)
+        self._flush_timer = QTimer(self)
+        self._flush_timer.setInterval(25000)
+        # 25s 定期落盘也放到后台串行队列执行，避免每 25 秒主线程定时器在 UI 线程做 JSON 序列化与文件写入
+        self._flush_timer.timeout.connect(self.ctx.flush_intel_async)
+        self._flush_timer.start()
+        # 运行时切换语言：重建全部界面，文案按新语言重新生成
+        self.ctx.language_changed.connect(self._on_language_changed)
+
+    # ---------------- 界面构建（可重复执行以支持语言切换） ----------------
+
+    def _connect_ctx(self, signal, slot) -> None:
+        signal.connect(slot)
+        self._ctx_conns.append((signal, slot))
+
+    def _disconnect_ctx(self) -> None:
+        for signal, slot in self._ctx_conns:
+            try:
+                signal.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
+        self._ctx_conns.clear()
+
+    def _build_ui(self) -> None:
+        ctx = self.ctx
+        self.setWindowTitle(f"{tr(APP_TITLE)}  v{__version__}")
 
         root = QWidget()
         root.setObjectName("RootContainer")
@@ -143,12 +183,13 @@ class MainWindow(QMainWindow):
         # ==================== 左侧：分组导航栏 ====================
         self.sidebar = QFrame()
         self.sidebar.setObjectName("Sidebar")
-        self.sidebar.setFixedWidth(218)
+        self.sidebar.setFixedWidth(66 if self.sidebar_collapsed else 218)
         side_lay = QVBoxLayout(self.sidebar)
         side_lay.setContentsMargins(0, 2, 0, 8)
         side_lay.setSpacing(2)
 
         self.logo = LogoHeader()
+        self.logo.collapsed = self.sidebar_collapsed
         side_lay.addWidget(self.logo)
 
         collapse_row = QHBoxLayout()
@@ -176,6 +217,7 @@ class MainWindow(QMainWindow):
         for group_title, keys in NAV_GROUPS:
             glbl = QLabel(group_title)
             glbl.setProperty("kind", "navGroup")
+            glbl.setVisible(not self.sidebar_collapsed)
             nav_lay.addWidget(glbl)
             self.nav_group_labels.append(glbl)
             for key in keys:
@@ -197,6 +239,7 @@ class MainWindow(QMainWindow):
 
         self.ver_lbl = QLabel(f"v{__version__} · 本地情报池已启用")
         self.ver_lbl.setStyleSheet("font-size: 10px; color: #5b6d87; padding: 4px 18px 2px 20px;")
+        self.ver_lbl.setVisible(not self.sidebar_collapsed)
         side_lay.addWidget(self.ver_lbl)
         root_lay.addWidget(self.sidebar)
 
@@ -268,33 +311,81 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.lbl_status_hosts)
 
         # ==================== 全局信号连接 ====================
-        ctx.navigate_requested.connect(self.navigate)
-        ctx.nmap_requested.connect(self._open_nmap)
-        ctx.cli_requested.connect(self._open_cli)
-        ctx.portscan_requested.connect(self._open_portscan)
-        ctx.device_requested.connect(self._open_device)
-        ctx.vuln_requested.connect(self._open_vuln)
-        ctx.log_message.connect(lambda msg: self.statusBar().showMessage(msg, 10000))
-        ctx.authorization_changed.connect(self._sync_auth_checkbox)
-        ctx.environment_changed.connect(self.refresh_status_badges)
-        ctx.env_probe_changed.connect(self.refresh_status_badges)  # 后台环境探测完成后再用缓存刷新，主线程不启动子进程
-        ctx.hosts_bulk_changed.connect(self._update_host_counter)
-        ctx.hosts_cleared.connect(self._update_host_counter)
-        ctx.host_streamed.connect(lambda _h: self._update_host_counter())
-        ctx.intel_changed.connect(self._update_host_counter)
+        self._connect_ctx(ctx.navigate_requested, self.navigate)
+        self._connect_ctx(ctx.nmap_requested, self._open_nmap)
+        self._connect_ctx(ctx.cli_requested, self._open_cli)
+        self._connect_ctx(ctx.portscan_requested, self._open_portscan)
+        self._connect_ctx(ctx.device_requested, self._open_device)
+        self._connect_ctx(ctx.vuln_requested, self._open_vuln)
+        self._connect_ctx(ctx.log_message, self._on_log_message)
+        self._connect_ctx(ctx.authorization_changed, self._sync_auth_checkbox)
+        self._connect_ctx(ctx.environment_changed, self.refresh_status_badges)
+        self._connect_ctx(ctx.env_probe_changed, self.refresh_status_badges)
+        self._connect_ctx(ctx.hosts_bulk_changed, self._update_host_counter)
+        self._connect_ctx(ctx.hosts_cleared, self._update_host_counter)
+        self._connect_ctx(ctx.host_streamed, self._on_host_streamed)
+        self._connect_ctx(ctx.intel_changed, self._update_host_counter)
 
-        self.navigate("dashboard")
+        # 保持侧栏折叠状态与按钮文案一致（重建界面时也要恢复）
+        if self.sidebar_collapsed:
+            self._apply_sidebar_collapsed(True)
+
+        self._built = True
+        self._auth_sync = True
+        self.auth_cb.setChecked(bool(self.ctx.authorized))
+        self._auth_sync = False
+        self.navigate(self.current_page_key if self.current_page_key in self.pages else "dashboard")
         self.refresh_status_badges()
         self._update_host_counter()
 
-        # 启动后自动后台收集本机上下文与历史扫描报告（不弹窗、不打扰当前页面）
-        self._startup_worker = None
-        QTimer.singleShot(1200, self._start_background_auto_collect)
-        self._flush_timer = QTimer(self)
-        self._flush_timer.setInterval(25000)
-        # 25s 定期落盘也放到后台串行队列执行，避免每 25 秒主线程定时器在 UI 线程做 JSON 序列化与文件写入
-        self._flush_timer.timeout.connect(self.ctx.flush_intel_async)
-        self._flush_timer.start()
+    # ---------------- 语言切换：重建界面 ----------------
+
+    def _on_language_changed(self, _code: str) -> None:
+        self.rebuild_ui()
+
+    def rebuild_ui(self) -> None:
+        """按当前语言重建全部界面：取消旧页面任务 → 断开信号 → 销毁旧控件 → 重建并恢复导航位置。"""
+
+        page_key = self.current_page_key
+        # 安全收尾旧页面：停定时器、标记销毁中、取消并断开后台 worker 信号、限时等待线程退出
+        for page in list(self.pages.values()):
+            try:
+                page.shutdown_for_destroy()  # type: ignore[attr-defined]
+            except AttributeError:
+                try:
+                    page.cancel_running()  # type: ignore[attr-defined]
+                except Exception:
+                    pass
+            except Exception:
+                pass
+        self._disconnect_ctx()
+        for btn in list(self.nav_buttons.values()):
+            try:
+                btn.clicked.disconnect()
+            except (RuntimeError, TypeError):
+                pass
+        old = self.takeCentralWidget()
+        sb = self.statusBar()
+        sb.clearMessage()
+        try:
+            sb.removeWidget(self.lbl_status_hosts)
+            self.lbl_status_hosts.deleteLater()
+        except Exception:
+            pass
+        if old is not None:
+            old.setParent(None)
+            old.deleteLater()
+        self.pages = {}
+        self.nav_buttons = {}
+        self._built = False
+        self.current_page_key = page_key if page_key in {k for k, *_ in NAV_ITEMS} else "dashboard"
+        self._build_ui()
+
+    def _on_log_message(self, msg: str) -> None:
+        self.statusBar().showMessage(msg, 10000)
+
+    def _on_host_streamed(self, _h) -> None:
+        self._update_host_counter()
 
     # ---------------- 后台自动收集与状态展示 ----------------
 
@@ -353,13 +444,15 @@ class MainWindow(QMainWindow):
 
         nmap_html = nmap_ver if (not nmap or nmap_ver_cached) else ""
         nmap_color = "#cbd5e1" if (not nmap or nmap_ver_cached) else "#94a3b8"
-        npc_label = "Npcap 检测中…" if not npc_known else f"Npcap{'正常' if npc_running else '未运行'}"
+        npc_label = tr("Npcap 检测中…") if not npc_known else f"Npcap {tr('正常') if npc_running else tr('未运行')}"
+        nmap_inner = ("Nmap " + nmap_html) if nmap_html else tr("Nmap 检测中…")
+        perm_label = tr("管理员") if adm else tr("标准权限")
         html = (
-            f"{dot(nmap_ok or not nmap, warn=bool(nmap and not nmap_ver_cached))} <span style='color:{nmap_color};'>{('Nmap ' + nmap_html) if nmap_html else 'Nmap 检测中…'}</span>"
+            f"{dot(nmap_ok or not nmap, warn=bool(nmap and not nmap_ver_cached))} <span style='color:{nmap_color};'>{nmap_inner}</span>"
             f"&nbsp;&nbsp;&nbsp;"
             f"{dot(npc_running, warn=True) if npc_known else dot(False, warn=True)} <span style='color:#cbd5e1;'>{npc_label}</span>"
             f"&nbsp;&nbsp;&nbsp;"
-            f"<span style='color:{'#34d399' if adm else '#94a3b8'};'>{'管理员' if adm else '标准权限'}</span>"
+            f"<span style='color:{'#34d399' if adm else '#94a3b8'};'>{perm_label}</span>"
         )
         self.env_chip.label.setText(html)
         self.env_chip.setToolTip(f"Nmap：{nmap_tip}\n{npc_tip}\n点击打开【设置与诊断】")
@@ -378,21 +471,30 @@ class MainWindow(QMainWindow):
 
     # ---------------- 导航与侧栏折叠 ----------------
 
+    def _apply_sidebar_collapsed(self, collapsed: bool) -> None:
+        """按折叠状态刷新侧栏宽度、按钮文案与可见性（初始构建与 toggle 共用）。"""
+
+        self.sidebar.setFixedWidth(66 if collapsed else 218)
+        self.logo.collapsed = collapsed
+        self.logo.update()
+        if collapsed:
+            self.collapse_btn.setText("»")
+            self.collapse_btn.setToolTip("展开导航")
+        else:
+            self.collapse_btn.setText("« 收起导航")
+            self.collapse_btn.setToolTip("收起导航")
+        for lbl in self.nav_group_labels:
+            lbl.setVisible(not collapsed)
+        for key, btn in self.nav_buttons.items():
+            btn.setText("" if collapsed else self.nav_labels[key])
+            btn.setToolTip(self.nav_labels[key] if collapsed else btn.toolTip())
+        self.ver_lbl.setVisible(not collapsed)
+
     def toggle_sidebar(self) -> None:
         """在展开（218px）与图标窄栏（66px）之间切换侧栏。"""
 
         self.sidebar_collapsed = not self.sidebar_collapsed
-        self.sidebar.setFixedWidth(66 if self.sidebar_collapsed else 218)
-        self.logo.collapsed = self.sidebar_collapsed
-        self.logo.update()
-        self.collapse_btn.setText("»" if self.sidebar_collapsed else "« 收起导航")
-        self.collapse_btn.setToolTip("展开导航" if self.sidebar_collapsed else "收起导航")
-        for lbl in self.nav_group_labels:
-            lbl.setVisible(not self.sidebar_collapsed)
-        for key, btn in self.nav_buttons.items():
-            btn.setText("" if self.sidebar_collapsed else self.nav_labels[key])
-            btn.setToolTip(self.nav_labels[key] if self.sidebar_collapsed else btn.toolTip())
-        self.ver_lbl.setVisible(not self.sidebar_collapsed)
+        self._apply_sidebar_collapsed(self.sidebar_collapsed)
 
     def navigate(self, key: str) -> None:
         """切换到指定页面并更新顶栏唯一标题与副标题。"""

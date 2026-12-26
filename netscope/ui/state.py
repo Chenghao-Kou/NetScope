@@ -4,10 +4,34 @@ import concurrent.futures
 import copy
 import threading
 import time
+import weakref
 from typing import Any, Callable
 
+import shiboken6
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QMessageBox, QWidget
+
+
+def _callback_target_alive(cb: Any) -> bool:
+    """检查回调所绑定的 QObject（含闭包中捕获的页面 self）是否仍存活。
+
+    运行时切换语言会销毁全部旧页面并重建；若后台任务稍后完成，绝不能把回调投递给
+    已 deleteLater 的旧页面，否则触发 `RuntimeError` 或 Qt 原生访问违例。
+    """
+
+    if not callable(cb):
+        return False
+    inst = getattr(cb, "__self__", None)
+    if isinstance(inst, QObject) and not shiboken6.isValid(inst):
+        return False
+    for cell in getattr(cb, "__closure__", None) or ():
+        try:
+            val = cell.cell_contents
+        except ValueError:
+            continue
+        if isinstance(val, QObject) and not shiboken6.isValid(val):
+            return False
+    return True
 
 from ..cli_catalog import check_cli_availability
 from ..config import load_settings, save_settings
@@ -37,11 +61,19 @@ class AppContext(QObject):
     intel_changed = Signal()
     # 后台环境探测（Nmap --version / sc.exe query npcap）完成通知；以及后台入库任务完成后回到主线程的回调信号
     env_probe_changed = Signal()
+    # 界面语言切换通知（zh-CN / en-US）；主窗口监听后重建界面
+    language_changed = Signal(str)
     _intel_done_signal = Signal(object, object)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.settings: dict[str, Any] = load_settings()
+        # 启动语言：--lang > NETSCOPE_LANG > settings.json language > zh-CN；在创建任何界面控件前生效
+        from .. import i18n
+
+        self.language: str = i18n.detect_startup_language(self.settings.get("language"))
+        i18n.set_language(self.language, notify=False)
+        self.settings["language"] = self.language
         self.inventory = SystemInventory()
         self.oui = OUIDatabase(find_nmap(self.settings.get("nmap_path", "")))
         self.intel = IntelEngine(oui=self.oui, inventory=self.inventory)
@@ -84,8 +116,16 @@ class AppContext(QObject):
         # 跨线程信号默认 AutoConnection 自动排队回 AppContext 所在主线程执行，UI 回调安全
         self._intel_done_signal.connect(self._dispatch_intel_done)
 
-        # 本机路由/ipconfig 后台预热：刷新完成后发信号，让主机/端口/Nmap/CLI 等页面自动补上默认网关与网段
-        self.inventory.add_refresh_listener(lambda: self._safe_emit(self.env_probe_changed))
+        # 本机路由/ipconfig 后台预热：刷新完成后发信号，让主机/端口/Nmap/CLI 等页面自动补上默认网关与网段。
+        # 用弱引用持有 AppContext，避免 SystemInventory._listeners 强引用形成引用环导致 ctx 无法被回收。
+        _ctx_ref = weakref.ref(self)
+
+        def _on_inventory_refresh() -> None:
+            c = _ctx_ref()
+            if c is not None:
+                c._safe_emit(c.env_probe_changed)
+
+        self.inventory.add_refresh_listener(_on_inventory_refresh)
         self.inventory.warm_up_async()
         # OUI 前缀库后台预加载（避免首次打开设置页/主线程查询时解析文件）
         self._sys_probe_executor.submit(self._warm_oui)
@@ -99,6 +139,19 @@ class AppContext(QObject):
     @property
     def nmap_path(self) -> str:
         return find_nmap(self.settings.get("nmap_path", ""))
+
+    def set_language(self, lang: str) -> str:
+        """运行时切换界面语言：更新 i18n 全局语言、落盘 settings.json 并通知主窗口重建界面。"""
+
+        from .. import i18n
+
+        code = i18n.normalize_language(lang)
+        self.language = code
+        self.settings["language"] = code
+        i18n.set_language(code, notify=False)
+        self.persist_settings_async()
+        self.language_changed.emit(code)
+        return code
 
     def save_settings(self) -> None:
         """保存设置：主线程只更新内存引用并立即派发 environment_changed（界面马上生效），
@@ -189,13 +242,20 @@ class AppContext(QObject):
             pass
 
     def _dispatch_intel_done(self, callback, payload) -> None:
-        """在主线程执行后台任务完成后的 UI 回调（通过 Qt 信号自动跨线程排队到主线程）。"""
+        """在主线程执行后台任务完成后的 UI 回调（通过 Qt 信号自动跨线程排队到主线程）。
 
-        if callable(callback):
-            try:
-                callback(payload)
-            except Exception as exc:
-                self.log_message.emit(f"入库完成回调异常：{type(exc).__name__}: {exc}")
+        执行前检查回调闭包/绑定对象是否已被 Qt 销毁（例如切换语言重建后残留的旧页面回调）。
+        """
+
+        if not _callback_target_alive(callback):
+            return
+        try:
+            callback(payload)
+        except RuntimeError:
+            # 对象恰好在检查后被销毁：静默忽略，绝不让主线程事件循环崩溃
+            pass
+        except Exception as exc:
+            self._safe_emit(self.log_message, f"入库完成回调异常：{type(exc).__name__}: {exc}")
 
     def submit_intel_task(self, fn: Callable[[], Any], on_done: Callable[[Any], None] | None = None) -> None:
         """把对情报池的写/落盘操作投递到专用单线程后台队列（FIFO 串行），主线程立即返回。"""
@@ -477,10 +537,13 @@ class AppContext(QObject):
 
         def _after(st: dict) -> None:
             # 在主线程执行（经 _intel_done_signal 排队回来）
-            self.hosts_bulk_changed.emit()
+            self._safe_emit(self.hosts_bulk_changed)
             self.schedule_intel_signal()
-            if on_done is not None:
-                on_done(st)
+            if _callback_target_alive(on_done):
+                try:
+                    on_done(st)
+                except RuntimeError:
+                    pass
 
         self.submit_intel_task(lambda: self._ingest_findings_sync(f_snap, h_snap, label), on_done=_after)
 
@@ -500,7 +563,10 @@ class AppContext(QObject):
         pass_emitter: bool = False,
         on_event=None,
     ) -> FunctionWorker:
-        w = FunctionWorker(fn, parent=owner, pass_emitter=pass_emitter)
+        # 关键：QThread 绝不设置 parent 为页面控件！否则页面销毁（如运行时切换语言重建界面）时，
+        # Qt 会连带销毁仍在运行的子 QThread，触发 "QThread: Destroyed while thread is still running" 崩溃。
+        # 改为由 self._active_threads 强引用持有，线程真正结束（QThread.finished）后再 deleteLater 回收。
+        w = FunctionWorker(fn, parent=None, pass_emitter=pass_emitter)
         self._active_threads.add(w)
         if on_result is not None:
             w.result.connect(on_result)
@@ -508,14 +574,31 @@ class AppContext(QObject):
             w.progress.connect(on_progress)
         if on_event is not None:
             w.event.connect(on_event)
+        ctx_ref = weakref.ref(self)
+        w_ref = weakref.ref(w)
         if on_error is not None:
             w.error.connect(on_error)
         else:
-            w.error.connect(lambda msg: self.log_message.emit(f"后台任务异常：{msg}"))
+            def _default_err(msg: str, _c=ctx_ref) -> None:
+                c = _c()
+                if c is not None:
+                    c._safe_emit(c.log_message, f"后台任务异常：{msg}")
 
-        def _done() -> None:
-            self._active_threads.discard(w)
-            w.deleteLater()
+            w.error.connect(_default_err)
+
+        def _done(_c=ctx_ref, _w=w_ref) -> None:
+            c = _c()
+            wo = _w()
+            if c is not None and wo is not None:
+                try:
+                    c._active_threads.discard(wo)
+                except Exception:
+                    pass
+            if wo is not None and shiboken6.isValid(wo):
+                try:
+                    wo.deleteLater()
+                except RuntimeError:
+                    pass
 
         w.finished.connect(_done)
         w.start()
@@ -531,22 +614,41 @@ class AppContext(QObject):
         on_finished=None,
         on_failed=None,
     ) -> StreamProcessWorker:
-        w = StreamProcessWorker(command, cwd=cwd, extra_env=extra_env, parent=owner)
+        # 与 FunctionWorker 相同：不设 parent=owner，防止页面销毁连带销毁运行中的子进程线程
+        w = StreamProcessWorker(command, cwd=cwd, extra_env=extra_env, parent=None)
         self._active_threads.add(w)
         if on_line is not None:
             w.line.connect(on_line)
         if on_finished is not None:
             w.finished_code.connect(on_finished)
+        ctx_ref = weakref.ref(self)
+        w_ref = weakref.ref(w)
         if on_failed is not None:
             w.failed_to_start.connect(on_failed)
         else:
-            w.failed_to_start.connect(lambda msg: self.log_message.emit(f"无法启动进程：{msg}"))
+            def _default_fail(msg: str, _c=ctx_ref) -> None:
+                c = _c()
+                if c is not None:
+                    c._safe_emit(c.log_message, f"无法启动进程：{msg}")
 
-        def _done(*_args) -> None:
-            self._active_threads.discard(w)
-            w.deleteLater()
+            w.failed_to_start.connect(_default_fail)
 
-        w.finished_code.connect(_done)
+        def _done(*_args, _c=ctx_ref, _w=w_ref) -> None:
+            # 绑定在 QThread.finished 上（在 run() 完全返回后触发），保证 deleteLater 发生在线程退出之后
+            c = _c()
+            wo = _w()
+            if c is not None and wo is not None:
+                try:
+                    c._active_threads.discard(wo)
+                except Exception:
+                    pass
+            if wo is not None and shiboken6.isValid(wo):
+                try:
+                    wo.deleteLater()
+                except RuntimeError:
+                    pass
+
+        w.finished.connect(_done)
         w.start()
         return w
 

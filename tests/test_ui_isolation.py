@@ -223,5 +223,7 @@ def test_all_pages_construct_fast(qapp) -> None:
     elapsed = time.perf_counter() - t0
     assert elapsed < 1.2, f"10 个页面同步构造过慢：{elapsed:.2f}s（疑似主线程又引入同步子进程/路径扫描/大目录遍历）"
     for p in pages:
+        p.shutdown_for_destroy()
         p.deleteLater()
+    qapp.processEvents()
     ctx.shutdown_all()

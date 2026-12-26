@@ -24,6 +24,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "oui_ieee_csv": "",
     "history_limit": 50,
     "app_version": __version__,
+    # 界面语言：zh-CN（简体中文，默认）或 en-US（English）；可在设置页运行时切换
+    "language": "zh-CN",
 }
 
 _lock = threading.Lock()

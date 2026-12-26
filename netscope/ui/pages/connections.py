@@ -11,6 +11,7 @@ from ...models import ConnectionInfo, InterfaceInfo
 from ...reports import export_connections
 from ...utils import format_bytes, format_rate, ip_sort_key, is_admin, is_local_or_private_ip
 from ..base_page import BasePage
+from ..i18n_qt import original_item_text, original_text
 from ..widgets import Card, DataTable, Pill, make_button, make_check
 
 
@@ -216,9 +217,11 @@ class ConnectionsPage(BasePage):
 
     def _sync_combos(self) -> None:
         statuses = sorted({c.status for c in self.all_conns if c.status})
-        cur_st = self.status_combo.currentText()
+        cur_st = original_text(self.status_combo)
         st_items = ["全部状态"] + statuses
-        if [self.status_combo.itemText(i) for i in range(self.status_combo.count())] != st_items:
+        # 用中文原文比较项集合，避免英文界面下翻译后的显示文本导致每次刷新都重建下拉框
+        cur_items = [original_item_text(self.status_combo, i) for i in range(self.status_combo.count())]
+        if cur_items != st_items:
             self.status_combo.blockSignals(True)
             self.status_combo.clear()
             self.status_combo.addItems(st_items)
@@ -226,9 +229,10 @@ class ConnectionsPage(BasePage):
             self.status_combo.blockSignals(False)
 
         procs = sorted({c.process_name for c in self.all_conns if c.process_name}, key=str.lower)
-        cur_pr = self.proc_combo.currentText()
+        cur_pr = original_text(self.proc_combo)
         pr_items = ["全部进程"] + procs
-        if [self.proc_combo.itemText(i) for i in range(self.proc_combo.count())] != pr_items:
+        cur_procs = [original_item_text(self.proc_combo, i) for i in range(self.proc_combo.count())]
+        if cur_procs != pr_items:
             self.proc_combo.blockSignals(True)
             self.proc_combo.clear()
             self.proc_combo.addItems(pr_items)
@@ -237,9 +241,10 @@ class ConnectionsPage(BasePage):
 
     def _apply_filters(self) -> None:
         q = self.search_edit.text().strip().lower()
-        proto = self.proto_combo.currentText()
-        status = self.status_combo.currentText()
-        proc = self.proc_combo.currentText()
+        # 读取下拉框的中文原文做过滤，英文界面下也能正确匹配
+        proto = original_text(self.proto_combo)
+        status = original_text(self.status_combo)
+        proc = original_text(self.proc_combo)
         only_listen = self.listen_only_cb.isChecked()
         only_remote = self.remote_only_cb.isChecked()
 

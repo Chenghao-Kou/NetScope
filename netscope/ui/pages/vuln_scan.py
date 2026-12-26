@@ -28,6 +28,7 @@ from ...vuln_scan import (
     find_nuclei,
     run_multi_vuln_scan,
 )
+from ...i18n import tr as _tr
 from ..base_page import BasePage, safe_running
 from ..finding_widgets import FindingBrowserWidget
 from ..widgets import Card, CollapsibleSection, ConsoleWidget, EngineCard, make_button, make_check
@@ -339,7 +340,10 @@ class VulnScanPage(BasePage):
         self.progress_label.setToolTip(text)
         self._progress_raw_text = text
         width = max(120, self.progress_label.width())
-        elided = self.progress_label.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, width)
+        from ...i18n import tr as _tr
+
+        # 先翻译再省略：避免先按中文截断后带“…”导致模板无法命中
+        elided = self.progress_label.fontMetrics().elidedText(_tr(text), Qt.TextElideMode.ElideRight, width)
         self.progress_label.setText(elided)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
@@ -357,7 +361,8 @@ class VulnScanPage(BasePage):
         fs_txt = f"fscan {fs_map.get(self.fscan_profile_combo.currentData(), '安全 PoC')}"
         ext_txt = "外带已开启" if self.interactsh_cb.isChecked() else "禁外带回调"
         eng_n = sum(1 for cb in self.eng_cbs.values() if cb.isChecked())
-        self.adv_section.set_summary(f"已启用 {eng_n}/6 引擎 · {nse_txt} · {nu_txt} · {fs_txt} · {ext_txt}")
+        # 拼接摘要整串不在词典中，逐个片段显式翻译后再组装
+        self.adv_section.set_summary(_tr("已启用 {}/6 引擎 · {} · {} · {} · {}").format(eng_n, _tr(nse_txt), _tr(nu_txt), _tr(fs_txt), _tr(ext_txt)))
 
     def _refresh_tool_pills(self) -> None:
         """刷新工具就绪状态：不再画 4 个彩色胶囊，合并为一行简洁文字放进高级折叠区，并同步折叠摘要。"""
@@ -371,14 +376,14 @@ class VulnScanPage(BasePage):
             tpl_txt = "官方模板统计中…"
         else:
             _tdir, tcnt = tpl_info
-            tpl_txt = f"官方模板 {tcnt:,} 个" if tcnt >= 500 else "模板未解压（运行时自动解压/下载）"
+            tpl_txt = _tr("官方模板 {} 个").format(f"{tcnt:,}") if tcnt >= 500 else _tr("模板未解压（运行时自动解压/下载）")
         parts = [
-            f"Nmap {'✓' if nmap else '✗ 未找到'}",
-            f"Nuclei {'✓' if nexe else '✗ 未找到'}",
-            f"fscan {'✓' if fexe else '✗ 未找到'}",
+            f"Nmap {'✓' if nmap else _tr('✗ 未找到')}",
+            f"Nuclei {'✓' if nexe else _tr('✗ 未找到')}",
+            f"fscan {'✓' if fexe else _tr('✗ 未找到')}",
             tpl_txt,
         ]
-        self.lbl_tools_status.setText("工具状态：" + "   ·   ".join(parts))
+        self.lbl_tools_status.setText(_tr("工具状态：") + "   ·   ".join(parts))
         self.lbl_tools_status.setToolTip(
             f"Nmap：{nmap or '未找到'}\nNuclei：{nexe or '未找到'}\nfscan：{fexe or '未找到'}"
         )

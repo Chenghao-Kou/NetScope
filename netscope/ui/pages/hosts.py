@@ -32,8 +32,10 @@ from PySide6.QtWidgets import (
 from ...discovery import DiscoveryOptions, discover_network
 from ...models import HostInfo
 from ...ports import SERVICE_DB
+from ...i18n import tr as _tr
 from ...utils import format_duration, ip_sort_key, is_local_or_private_ip, is_locally_administered_mac, parse_targets
 from ..base_page import BasePage
+from ..i18n_qt import original_list_item_text, original_text
 from ..widgets import Card, CollapsibleSection, DataTable, Pill, make_button, make_check
 
 
@@ -245,7 +247,8 @@ class HostsPage(BasePage):
             multi=True,
             stretch_last=False,
         )
-        self.table.set_default_widths([104, 118, 122, 122, 200, 68, 148, 62, 108])
+        # “置信/匹配”与“延迟(ms)”列宽兼顾英文表头（Confidence / Latency）
+        self.table.set_default_widths([104, 118, 122, 122, 200, 96, 132, 92, 108])
         self.table.itemSelectionChanged.connect(self._on_table_selection)
         self.table.doubleClicked.connect(lambda _idx: self.detail_tabs.setCurrentIndex(1))
         self.table.add_extra_action("Ping 此主机", lambda rows: self._row_cli_action(rows, "ping"))
@@ -433,7 +436,7 @@ class HostsPage(BasePage):
             it = self.subnet_list.item(i)
             cidr = it.data(Qt.ItemDataRole.UserRole)
             # 默认勾选带默认网关的 /24 或常见内网非虚拟网段
-            it.setCheckState(Qt.CheckState.Checked if cidr and "[虚拟网卡]" not in it.text() else Qt.CheckState.Unchecked)
+            it.setCheckState(Qt.CheckState.Checked if cidr and "[虚拟网卡]" not in original_list_item_text(it) else Qt.CheckState.Unchecked)
 
     def _pick_local_ip(self) -> str:
         chosen = self.bind_iface_combo.currentData()
@@ -546,7 +549,8 @@ class HostsPage(BasePage):
         self.progress_label.setToolTip(str(text))
         self._progress_raw_text = clean
         width = max(160, self.progress_label.width())
-        QLabel.setText(self.progress_label, self.progress_label.fontMetrics().elidedText(clean, Qt.TextElideMode.ElideRight, width))
+        # 先翻译再省略：若先按中文长度省略，“…”会把整句切断导致翻译词典命中失败
+        QLabel.setText(self.progress_label, self.progress_label.fontMetrics().elidedText(_tr(clean), Qt.TextElideMode.ElideRight, width))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -613,7 +617,7 @@ class HostsPage(BasePage):
         self._refresh_table()
 
     def _matches_os_filter(self, h: HostInfo) -> bool:
-        f = self.os_filter.currentText()
+        f = original_text(self.os_filter)
         if f == "全部系统类型":
             return True
         text = f"{h.os_name} {h.os_family} {h.device_type}".lower()

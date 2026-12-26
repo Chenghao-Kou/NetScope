@@ -91,7 +91,41 @@ def run_self_check(output_path: str = "") -> dict:
                             ui_check["errors"].append(f"页面 {key} 异常：{traceback.format_exc(limit=4)}")
                     app.processEvents()
                     ui_check["errors"].extend(ui_errors)
-                    ui_check["ok"] = len(ui_check["pages_constructed"]) == len(NAV_ITEMS) and not ui_check["errors"]
+
+                    # 多语言自检：分别在 zh-CN 与 en-US 下重建主窗口并逐页切换，确认两种语言均无构建/运行异常
+                    # 注意：只改内存语言 + 重建界面，不写 settings.json，避免自检污染用户语言偏好
+                    from netscope import i18n
+
+                    ui_check["languages_checked"] = {}
+                    orig_lang = i18n.get_language()
+                    try:
+                        for lang in ("zh-CN", "en-US"):
+                            i18n.set_language(lang, notify=False)
+                            win.rebuild_ui()
+                            app.processEvents()
+                            lang_pages: list[str] = []
+                            lang_errs: list[str] = []
+                            for key, *_ in NAV_ITEMS:
+                                try:
+                                    win.navigate(key)
+                                    app.processEvents()
+                                    page = win.pages[key]
+                                    page.update()
+                                    lang_pages.append(key)
+                                except Exception:
+                                    lang_errs.append(f"{lang} 页面 {key} 异常：{traceback.format_exc(limit=4)}")
+                            app.processEvents()
+                            ui_check["languages_checked"][lang] = {
+                                "pages": len(lang_pages),
+                                "ok": len(lang_pages) == len(NAV_ITEMS) and not lang_errs and not ui_errors,
+                            }
+                            ui_check["errors"].extend(lang_errs)
+                    finally:
+                        i18n.set_language(orig_lang, notify=False)
+
+                    ui_check["errors"].extend(ui_errors)
+                    lang_ok = all(v["ok"] for v in ui_check["languages_checked"].values())
+                    ui_check["ok"] = len(ui_check["pages_constructed"]) == len(NAV_ITEMS) and not ui_check["errors"] and lang_ok
                 except Exception:
                     ui_check["errors"].append(traceback.format_exc(limit=5))
                 finally:

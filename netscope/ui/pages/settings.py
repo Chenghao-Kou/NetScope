@@ -7,6 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QComboBox,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...config import APP_DATA_DIR, EXPORT_DIR, HISTORY_DIR, ensure_dirs
+from ...i18n import LANGUAGE_NAMES, SUPPORTED_LANGUAGES, get_language
 from ...utils import (
     CREATE_NO_WINDOW,
     find_npcap_installer,
@@ -97,6 +99,22 @@ class SettingsPage(BasePage):
         cli_card.body.addWidget(self.cli_table)
         lay.addWidget(cli_card)
 
+        # ---- 界面语言（zh-CN / en-US）：切换立即生效并写入 settings.json ----
+        lang_card = Card("界面语言 / Language", "切换立即生效；当前窗口内容会按所选语言重新生成")
+        lang_row = QHBoxLayout()
+        lang_lbl = QLabel("界面语言：")
+        lang_lbl.setProperty("kind", "muted")
+        lang_row.addWidget(lang_lbl)
+        self.lang_combo = QComboBox()
+        for _code in SUPPORTED_LANGUAGES:
+            self.lang_combo.addItem(LANGUAGE_NAMES[_code], _code)
+        _cur = next((i for i in range(self.lang_combo.count()) if self.lang_combo.itemData(i) == get_language()), 0)
+        self.lang_combo.setCurrentIndex(_cur)
+        self.lang_combo.currentIndexChanged.connect(self._on_language_selected)
+        lang_row.addWidget(self.lang_combo, 1)
+        lang_card.body.addLayout(lang_row)
+        lay.addWidget(lang_card)
+
         # ---- 默认扫描参数 ----
         pref_card = Card("默认扫描与刷新参数")
         pf = QFormLayout()
@@ -159,6 +177,14 @@ class SettingsPage(BasePage):
         self.refresh_environment()
         # 页面初始化时立即触发一次后台探测（nmap --version / sc.exe query npcap），结果到达后经 env_probe_changed 刷新界面
         self._force_refresh_environment()
+
+    def _on_language_selected(self, index: int) -> None:
+        """语言下拉框变化：写入 ctx 并即时切换（ctx.language_changed → 主窗口重建当前界面）。"""
+
+        code = self.lang_combo.itemData(index)
+        if not code or code == self.ctx.language:
+            return
+        self.ctx.set_language(str(code))
 
     def _force_refresh_environment(self) -> None:
         """用户手动点击“重新检测环境”：强制后台重新查询 nmap 版本/Npcap/CLI 可用性/OUI 统计，结果到达自动刷新。"""

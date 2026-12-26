@@ -47,6 +47,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import tr
 from .theme import ACCENT, AMBER, GREEN, MUTED, RED
 
 
@@ -340,9 +341,9 @@ class TrafficChart(QWidget):
         up_color = QColor("#a78bfa")
         p.fillRect(QRectF(16, 18, 8, 8), down_color)
         p.setPen(QColor("#b6c6de"))
-        p.drawText(QRectF(29, 10, 60, 22), "下行", Qt.AlignmentFlag.AlignVCenter)
+        p.drawText(QRectF(29, 10, 60, 22), tr("下行"), Qt.AlignmentFlag.AlignVCenter)
         p.fillRect(QRectF(82, 18, 8, 8), up_color)
-        p.drawText(QRectF(95, 10, 60, 22), "上行", Qt.AlignmentFlag.AlignVCenter)
+        p.drawText(QRectF(95, 10, 60, 22), tr("上行"), Qt.AlignmentFlag.AlignVCenter)
 
         left, top, right, bottom = 68, 38, rect.width() - 16, rect.height() - 28
         w = max(10, right - left)
@@ -392,7 +393,7 @@ class TrafficChart(QWidget):
                 p.drawPath(path_line)
         else:
             p.setPen(QColor("#6f86a8"))
-            p.drawText(QRectF(left, top, w, h), "正在采样实时网卡流量…", Qt.AlignmentFlag.AlignCenter)
+            p.drawText(QRectF(left, top, w, h), tr("正在采样实时网卡流量…"), Qt.AlignmentFlag.AlignCenter)
         p.end()
 
 
@@ -414,7 +415,7 @@ class StateBreakdown(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         if not self.items:
             p.setPen(QColor(MUTED))
-            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "暂无状态分布数据")
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, tr("暂无状态分布数据"))
             p.end()
             return
         total = max(1, sum(v for _, v in self.items))
@@ -668,7 +669,8 @@ class CollapsibleSection(QWidget):
 
     def _sync_view(self) -> None:
         arrow = "▾" if self._expanded else "▸"
-        self.toggle_btn.setText(f"{arrow}  {self._title}")
+        # 标题是动态拼接（箭头 + 文本），整串不进词典，因此显式翻译标题部分
+        self.toggle_btn.setText(f"{arrow}  {tr(self._title)}")
         self.content.setVisible(self._expanded)
         self.summary_label.setVisible(not self._expanded)
 

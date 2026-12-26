@@ -26,6 +26,8 @@ from PySide6.QtCore import Qt
 from ...cli_catalog import TOOL_MAP, TOOL_SPECS, build_cli_command, format_command_display
 from ...utils import format_duration
 from ..base_page import BasePage, safe_running
+from ...i18n import tr as _tr
+from ..i18n_qt import original_text
 from ..widgets import Card, ConsoleWidget, Pill, make_button, make_check
 
 ENABLE_RULES = {
@@ -248,7 +250,7 @@ class CliToolsPage(BasePage):
             label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             label.setStyleSheet("color: #b6c6de; font-size: 12px;")
             label.setToolTip((f.help + "\n" if f.help else "") + f.label)
-            label.setText(label.fontMetrics().elidedText(f.label, Qt.TextElideMode.ElideRight, 118))
+            label.setText(label.fontMetrics().elidedText(_tr(f.label), Qt.TextElideMode.ElideRight, 118))
             self.form_layout.addRow(label, w)
 
         self._on_form_changed()
@@ -265,7 +267,8 @@ class CliToolsPage(BasePage):
                 if hasattr(w, "isChecked"):
                     values[key] = bool(w.isChecked())
                 elif isinstance(w, QComboBox):
-                    values[key] = w.currentText()
+                    # 后端命令构建按中文原文匹配选项（如“显示完整配置 (/all)”），英文界面下也要取原文
+                    values[key] = original_text(w)
         return values
 
     def _set_field_value(self, key: str, val: Any) -> None:

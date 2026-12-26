@@ -255,7 +255,7 @@ class SystemInventory:
             has_ipcfg = bool(self._ipconfig_cache[1])
         return has_routes or has_ipcfg
 
-    def _routes(self, force: bool = False, allow_wait: bool = True) -> list[dict[str, Any]]:
+    def _routes(self, force: bool = False, allow_wait: bool = True, deadline: float | None = None) -> list[dict[str, Any]]:
         """读取 IPv4 路由表。优先返回缓存；过期或缺失时提交后台刷新；allow_wait=False 时绝不等待。"""
 
         with self._routes_lock:
@@ -271,9 +271,9 @@ class SystemInventory:
                 return cached  # 返回陈旧缓存，后台静默刷新（SWR）
             if not allow_wait:
                 return []
-        # 首次启动尚无任何缓存（仅后台线程/allow_wait=True 路径）：有限等待后台刷新，避免慢环境拖住调用方
-        _ = allow_wait
-        deadline = time.monotonic() + self._FIRST_WAIT_SEC
+        # 首次启动尚无任何缓存（仅后台线程/allow_wait=True 路径）：有限等待后台刷新（支持外部传入共享 deadline）
+        if deadline is None:
+            deadline = time.monotonic() + self._FIRST_WAIT_SEC
         while time.monotonic() < deadline:
             time.sleep(0.02)
             with self._routes_lock:
@@ -302,7 +302,7 @@ class SystemInventory:
             if changed:
                 self._notify_refresh()
 
-    def _ipconfig(self, force: bool = False, allow_wait: bool = True) -> list[dict[str, Any]]:
+    def _ipconfig(self, force: bool = False, allow_wait: bool = True, deadline: float | None = None) -> list[dict[str, Any]]:
         """读取 `ipconfig /all` 解析结果；策略同 `_routes`（缓存 + 后台刷新 + allow_wait=False 零等待）。"""
 
         with self._ipconfig_lock:
@@ -318,7 +318,8 @@ class SystemInventory:
                 return cached
             if not allow_wait:
                 return []
-        deadline = time.monotonic() + self._FIRST_WAIT_SEC
+        if deadline is None:
+            deadline = time.monotonic() + self._FIRST_WAIT_SEC
         while time.monotonic() < deadline:
             time.sleep(0.02)
             with self._ipconfig_lock:
@@ -354,8 +355,10 @@ class SystemInventory:
         stats = psutil.net_if_stats()
         io_now = psutil.net_io_counters(pernic=True)
         now = time.monotonic()
-        routes = self._routes(allow_wait=allow_wait)
-        ipcfg_sections = self._ipconfig(force=force_config, allow_wait=allow_wait)
+        # routes 与 ipconfig 共用同一个总等待截止时间，避免各自等 0.8s 叠加成 1.6s+
+        shared_deadline = (time.monotonic() + self._FIRST_WAIT_SEC) if allow_wait else None
+        routes = self._routes(allow_wait=allow_wait, deadline=shared_deadline)
+        ipcfg_sections = self._ipconfig(force=force_config, allow_wait=allow_wait, deadline=shared_deadline)
 
         default_routes = sorted(
             [r for r in routes if r["dest"] == "0.0.0.0" and r["mask"] == "0.0.0.0"],

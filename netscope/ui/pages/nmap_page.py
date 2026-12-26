@@ -48,8 +48,10 @@ from ...nmap_runner import (
     save_scan_history,
 )
 from ...reports import export_nmap_report
+from ...i18n import tr
 from ...utils import is_admin
 from ..base_page import BasePage, safe_running
+from ..i18n_qt import original_text
 from ..nse_dialog import NseScriptPickerDialog
 from ..widgets import Card, ConsoleWidget, DataTable, Pill, choose_save_path, make_button, make_check
 
@@ -328,7 +330,7 @@ class NmapPage(BasePage):
         # 高级参数摘要随关键项联动更新（折叠时也能看出当前时序与存活策略）
         def _sync_adv_sum(*_args) -> None:
             t = self.timing_combo.currentData()
-            p = self.ping_combo.currentText().split("（")[0].split(" (")[0]
+            p = original_text(self.ping_combo).split("（")[0].split(" (")[0]
             r = f"min-rate {self.min_rate_spin.value()}" if self.min_rate_spin.value() > 0 else "不限速"
             self.adv_section.set_summary(f"时序 {t} · 存活 {p} · {r}")
 
@@ -638,7 +640,7 @@ class NmapPage(BasePage):
                 self.risk_pill.set_tone("ok", "常规扫描参数")
                 self.risk_hint.setText("未检测到激进发包速率或高风险 NSE 类别。")
         except ValueError as exc:
-            self.preview_edit.setPlainText(f"[参数需完善] {exc}")
+            self.preview_edit.setPlainText(f"{tr('[参数需完善]')} {tr(str(exc))}")
             self.risk_pill.set_tone("warn", "参数待完善")
             self.risk_hint.setText(str(exc))
 
@@ -793,7 +795,7 @@ class NmapPage(BasePage):
 
     def _tick_elapsed(self) -> None:
         el = time.perf_counter() - self._run_started
-        if self.state_pill.text() == "运行中":
+        if self.state_pill.text() in ("运行中", tr("运行中")):
             self.state_pill.setText(f"运行中 {format_hms(el)}")
 
     def _on_proc_failed(self, msg: str) -> None:
