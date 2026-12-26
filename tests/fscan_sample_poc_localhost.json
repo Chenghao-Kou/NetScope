@@ -1,0 +1,43 @@
+{
+  "scan_time": "2026-12-25T15:32:18.6604367+08:00",
+  "summary": {
+    "total_hosts": 0,
+    "total_ports": 1,
+    "total_services": 1,
+    "total_vulns": 0
+  },
+  "ports": [
+    {
+      "time": "2026-12-25T15:32:15.3425105+08:00",
+      "type": "PORT",
+      "target": "127.0.0.1",
+      "status": "open",
+      "details": {
+        "port": 80
+      }
+    }
+  ],
+  "services": [
+    {
+      "time": "2026-12-25T15:32:18.5109748+08:00",
+      "type": "SERVICE",
+      "target": "127.0.0.1:80",
+      "status": "identified",
+      "details": {
+        "banner": "HTTP/1.0 301 Moved Permanently Content-Length: 0 Date: Fri, 25 Dec 2026 07:32:18 GMT Location: https://127.0.0.1/ Server: Caddy",
+        "fingerprints": [
+          "apilayer-caddy"
+        ],
+        "is_web": true,
+        "plugin": "webtitle",
+        "port": 80,
+        "product": "Open Lighting Architecture daemon",
+        "protocol": "http",
+        "server": "Caddy",
+        "service": "http",
+        "status": 301,
+        "url": "http://127.0.0.1"
+      }
+    }
+  ]
+}

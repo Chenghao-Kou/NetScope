@@ -1,0 +1,40 @@
+{
+  "scan_time": "2026-12-25T15:32:14.991511+08:00",
+  "summary": {
+    "total_hosts": 0,
+    "total_ports": 1,
+    "total_services": 1,
+    "total_vulns": 0
+  },
+  "ports": [
+    {
+      "time": "2026-12-25T15:32:11.8158611+08:00",
+      "type": "PORT",
+      "target": "192.168.0.1",
+      "status": "open",
+      "details": {
+        "port": 80
+      }
+    }
+  ],
+  "services": [
+    {
+      "time": "2026-12-25T15:32:14.8836564+08:00",
+      "type": "SERVICE",
+      "target": "192.168.0.1:80",
+      "status": "identified",
+      "details": {
+        "banner": "HTTP/1.0 200 OK Content-Type: text/html;charset=UTF-8 Content-Length: 912 Connection: close Cache-control: no-cache <!DOCTYPE html> <html xmlns=\"http://www.w3.org/1999/xhtml\"> <head> <title>TL-7DR3610 </title> <meta name=\"MobileOptimized\" content=\"240\" /> <meta name=\"viewport\" content=\"width=device-width, height=device-height, initial-scale=1.0, minimum-scale=0.5, maximum-scale=2.0, user-scalable=yes\" /> <link rel=\"shortcut Icon\" href=\"../web-static/images/icon.ico\" type=\"image/x-icon\" /> <link rel=\"stylesheet\" href=\"../web-static/dynaform/class.css\"> <script type=\"text/javascript\" src=\"../web-static/dynaform/class.js\"></script> <script type=\"text/javascript\" src=\"../web-static/dynaform/jtopo.js\"></script> </head> <body> <div id=\"Error\"></div> <div id=\"Confirm\"></div> <div id=\"Con\"></div> <div id=\"Help\"></div> <div id=\"Cover\"></div> <div id=\"Login\"></div> <script type=\"text/javascript\"> var gBeInCNA = \"NO\"; var proName=\"TL-7DR3610 \"; pageOnload(); </script> </body> </html>",
+        "is_web": true,
+        "plugin": "webtitle",
+        "port": 80,
+        "product": "Open Lighting Architecture daemon",
+        "protocol": "http",
+        "service": "http",
+        "status": 200,
+        "title": "TL-7DR3610易展版",
+        "url": "http://192.168.0.1"
+      }
+    }
+  ]
+}

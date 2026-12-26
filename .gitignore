@@ -1,0 +1,47 @@
+# ============================================================================
+# NetScope .gitignore
+# 仅跟踪源码、测试、脚本与文档；不提交虚拟环境、打包产物、第三方大体积二进制与本地运行/诊断数据。
+# ============================================================================
+
+# ---- Python 运行与虚拟环境 ----
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.tmp
+
+# ---- 打包产物与 PyInstaller 生成物 ----
+dist/
+build/
+tools/NetScope.spec
+assets/netscope.ico
+*.spec.bak
+
+# ---- 第三方随包二进制（体积过大，由 tools/setup_*.py 下载并校验还原）----
+vendor_tools/
+vendor_drivers/
+
+# ---- 本机运行数据、备份与诊断产物（可能包含内网资产/端口等敏感信息）----
+backups/
+diag_dumps/
+diag_*.txt
+reports_preview/
+screenshots/
+*.log
+errors.log
+
+# ---- IDE / 系统 / 工具本地状态 ----
+.workbuddy/
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+*.miora
