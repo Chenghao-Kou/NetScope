@@ -1,6 +1,6 @@
 # NetScope 开发文档（DEVELOPMENT.md）
 
-> **版本**：对应 NetScope v1.3.0 ｜ **适用平台**：Windows 10/11 x64（Python 3.13 + PySide6）
+> **版本**：对应 NetScope v1.3.1 ｜ **适用平台**：Windows 10/11 x64（Python 3.13 + PySide6）
 >
 > ## ⚠️ 文档与代码维护铁律（最高优先级，任何修改不得绕过）
 >
@@ -502,6 +502,44 @@ run_console.bat         # 带控制台日志
 ## 11. 变更日志（Changelog）
 
 > 格式约定：每次修改追加一行或一个小节，记录日期、版本、修改范围、关键文件与验证结果。最新记录在最上方。
+
+### v1.3.1 — 2026-12-27（开源合规：去 Npcap 安装器 + 第三方工具检测与独立更新 + 双语 README + GitHub 开源）
+
+- **需求来源**：用户要求开源到 GitHub 并发布 Release，同时明确：
+  1. 中英文 README 都要有（**英文为默认 `README.md`，开头带中文版链接**，中文版 `README.zh-CN.md`）；
+  2. 去掉内置的 Npcap 安装器；添加启动脚本自动检测本机是否安装了这些工具；
+  3. 这些第三方工具可以**独立更新**（新增更新功能）；
+  4. 明确声明这些工具**不是项目作者编写的，而是第三方工具**，使用时须遵守各自条款；
+  5. 必须符合 Nmap 协议（NPSL），同时保留便携性。
+- **合规依据与结论**：
+  - Npcap 官方 License（https://npcap.com/license）：“not open source and may not be redistributed or used in other software without special permission”，Nmap 官方建议开源作者让用户从 npcap.com 自行下载。→ **打包产物不再包含 `drivers/npcap-*.exe`**，软件内【设置与诊断】按钮改为“打开 Npcap 官方下载页”（https://npcap.com/#download）；未安装 Npcap 时 Connect 扫描/本机连接查看/漏洞扫描仍可用，仅 ARP/SYN/OS 等受限。
+  - NPSL（https://nmap.org/npsl/）第 3 节将“专门执行 Nmap 并解析结果的软件（随 Nmap 一起分发时）”视为衍生作品，要求随附完整源码并满足 GPLv2 条款；第 10 节规定官方 Windows Nmap 构建（含 Npcap）未经许可不得再分发。→ 项目原创代码采用 **GPL-2.0**（`LICENSE` + 官方全文 `LICENSE-GPL-2.0.txt`），所有 release 附带对应源码；`THIRD_PARTY_NOTICES.md` 详细说明。Nuclei/fscan 为 MIT 可再分发，保留各自 LICENSE。
+- **新增模块 `netscope/tools_manager.py`**（无 Qt 依赖，可在后台线程调用）：
+  - `TOOL_NOTICES` / `tool_notice_rows(lang)`：Nmap（NPSL）、Nuclei（MIT）、fscan（MIT）、Npcap（不可再分发）的“非本项目作者编写”声明、作者、许可链接；
+  - `detect_tools()`：自动检测本机 Nmap/Nuclei/fscan 是否安装，返回 `ToolStatus(found, path, source, version, extra)`；来源优先级 `user(custom) > appdata(%APPDATA%\NetScope\tools，独立更新版) > shipped(随包/便携) > local(vendor_tools) > installed(Program Files) > system(PATH) > missing`；Nmap 解析 `--version` 并检查 NSE 数据（`scripts/script.db`、`nmap-service-probes`）；fscan 从 `-help` 横幅 `Fscan 2.2.4` 或 `fscan_version.txt` 读版本；
+  - `latest_versions()` / `check_updates()`：GitHub Releases API 查询 Nuclei / fscan / nuclei-templates 最新版本并与本地版本比较（`x.y.z` 语义比较）；
+  - `update_nuclei()` / `update_fscan()` / `update_tool(key)`：从官方 GitHub Release 下载 Windows 资产，**强制执行官方 checksums SHA-256 校验**（校验缺失或不符一律拒绝并保留旧版本），Nuclei 解压到 `%APPDATA%\NetScope\tools\nuclei\`，fscan 临时文件 `os.replace` 原子替换到 `%APPDATA%\NetScope\tools\fscan\fscan.exe`（写 `fscan_version.txt`）；Nmap 仅返回官方下载页说明；
+  - `_http_download()` 校验 `Content-Length` 并在不一致/异常时自动重试（实测代理下载偶发截断，首次 update_fscan 曾因此 SHA 不符，重试后通过）；
+  - `find_nuclei/find_fscan/find_nmap` 将 `%APPDATA%\NetScope\tools\<tool>` 置于随包路径之前，更新后立即生效。
+- **UI（`netscope/ui/pages/settings.py`）**：
+  - 新增卡片 **“第三方工具检测与独立更新”**：`DataTable`（工具/来源/当前版本/官方最新/可执行文件路径）、汇总文字、进度条、按钮“重新检测工具 / 检查官方更新 / 更新所选工具 / 打开官方 Nmap 下载页”，以及声明文字；页面构造后自动后台检测；
+  - Npcap 卡片：移除“安装/修复 Npcap 驱动（随包安装器）”与“验证 Npcap 安装包签名”，改为 **“打开 Npcap 官方下载页”** + 合规说明（`install_npcap` 直接 `webbrowser.open("https://npcap.com/#download")`；`verify_npcap_signature` 随安装器打包逻辑一并删除）；
+  - “安全边界与开源许可说明”更新：显式声明 Nmap/Nuclei/fscan/Npcap 为独立第三方工具、非本项目作者编写，说明 Npcap 不再随包与 Nmap NPSL 约束；
+  - `i18n_en_extra.py` 补充 40+ 新文案英文译文（含长段声明），删除 `i18n_en_pages.py` 中旧许可段落过时译文；覆盖率回到 98.6%，英文视觉审查 10 页 `cjk_labels=0`。
+- **打包与脚本（`tools/build_package.py` 等）**：
+  - `bundle_nmap_and_drivers` 不再复制 `vendor_drivers/npcap*.exe`，若旧目录残留 `drivers/` 则清除；`build_verification.json` 增加 `npcap_installer_policy: NOT bundled`；
+  - `copy_docs_and_zip` 随包复制 `使用说明.txt`、`THIRD_PARTY_NOTICES.md`、`LICENSE`；启动说明改写（Npcap 不随包、工具更新入口）；
+  - 新增 `tools/recycle.py`（跨平台回收站辅助，替换所有本机 `C:\Users\User\.workbuddy\scripts\trash.py` 硬编码）；`tools/hang_watchdog.py` 的 py-spy 路径改为 `Scripts → PATH → %APPDATA%\Python` 查找；
+  - `requirements.txt` 补齐 `lxml>=5.0` 并注释打包需 `pyinstaller`。
+- **开源文档（新增）**：
+  - `README.md`（**默认英文**，第一行 `**English** | [简体中文](README.zh-CN.md)`）：功能、下载、Npcap 说明、第三方工具声明表、工具检测/更新、源码运行、语言、测试、构建、合法使用、许可；`README.zh-CN.md` 为对应中文版（第一行指回英文）；
+  - `LICENSE`（项目原创代码 GPL-2.0 声明 + NPSL 关系说明）、`LICENSE-GPL-2.0.txt`（GNU GPLv2 官方全文，来自 SPDX license-list-data）；`THIRD_PARTY_NOTICES.md`（中英文，含 Nmap/Npcap/Nuclei/fscan 许可要点与法律声明）。
+- **测试与验证**：
+  - 新增 `tests/test_tools_manager.py`（8 项：版本解析比较、第三方声明/许可、来源优先级、detect_tools 字段、check_updates 判定、fscan 校验和失败拒绝安装并保留旧版、Nuclei 更新安装校验、Nmap 返回手动指引）→ 全量 `pytest` **55 passed**（13.06s）。
+  - 源码 `--self-check`（v1.3.1）`ok: true`，`ui_check.languages_checked = {'zh-CN': 10/10 ok, 'en-US': 10/10 ok}`，`errors: []`。
+  - `ui_visual_review_i18n.py --lang en-US` 退出码 0、10 页 `cjk_labels=0`、标题 `NetScope Network Analysis Workbench v1.3.1`；英文设置页截图确认工具卡片正常（Nuclei 3.11.1 / Nmap 7.98.0 / fscan 2.2.4）。
+  - 本地实测 `tools_manager.detect_tools()` + `check_updates()`：Nuclei 3.11.1、fscan 2.2.4 均为最新；`update_fscan` 在临时目录实测下载+校验通过（SHA256 `fd02c672…` 与本地随包一致）。
+  - 打包与冻结版/Release 结果见下方后续记录。
 
 ### v1.3.0 — 2026-12-27（多语言支持 zh-CN / en-US + Git 仓库初始化 + QThread/页面重建生命周期加固）
 

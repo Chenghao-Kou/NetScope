@@ -1,5 +1,6 @@
-NetScope 网络分析工作台 v1.3.0 - 使用说明
-（v1.3.0 更新：新增中英文多语言支持（zh-CN / en-US），可在设置页一键切换立即生效；优化界面线程安全与稳定性。）
+NetScope 网络分析工作台 v1.3.1 - 使用说明
+（v1.3.1 更新：新增“第三方工具检测与独立更新”（Nmap/Nuclei/fscan 自动检测、官方 Release 一键更新并校验 SHA256）；
+  按 Npcap 许可证要求不再随包附带 Npcap 安装器，改为打开官方下载页；补充第三方工具非本作者编写的声明。）
 ============================================================
 
 零、界面语言切换（中文 zh-CN / English en-US）
@@ -26,7 +27,6 @@ NetScope 网络分析工作台 v1.3.0 - 使用说明
        nmap\                 随包内置 Nmap 7.98（含全部指纹库、NSE 脚本、MAC 厂商库）
        tools\nuclei\         随包内置 Nuclei 3.11.1 + MIT LICENSE + 官方模板压缩包(nuclei-templates.zip)
        tools\fscan\          随包内置 fscan 2.2.4（官方 SHA256 校验版）+ MIT LICENSE
-       drivers\              官方 Npcap 1.83 安装包（已验证 Authenticode 数字签名）
        使用说明.txt          本说明
    - 注意：请不要单独把 NetScope.exe 拷贝到其他位置（如需桌面入口请右键“发送到 → 桌面快捷方式”）。
 2. 源码方式运行（在工程根目录）：
@@ -145,7 +145,9 @@ NetScope 网络分析工作台 v1.3.0 - 使用说明
    - Ping、Tracert、Pathping、Nslookup、Curl、Test-NetConnection、Ipconfig、ARP、Netstat、Route、Nbtstat、Getmac 参数化执行，安全分级确认、实时输出与历史回填。
 
 10. 设置与诊断
-   - Nmap 路径配置、Npcap 状态与官方驱动安装调起、Npcap 安装包签名校验、一键管理员 UAC 重启、全部内置工具（含 Nuclei/fscan）路径自检、默认扫描参数保存、IEEE 官方 OUI 在线更新与许可证说明。
+   - Nmap 路径配置、Npcap 状态与官方下载页入口（Npcap 许可证不允许随包再分发）、一键管理员 UAC 重启、
+     全部内置工具（含 Nuclei/fscan）路径自检、第三方工具检测与独立更新（查询官方版本并从官方 GitHub Release
+     下载校验后更新 Nmap 以外的 Nuclei/fscan）、默认扫描参数保存、IEEE 官方 OUI 在线更新与许可证说明。
 
 四、权限与安全说明
 ------------------------------------------------------------
@@ -163,11 +165,17 @@ NetScope 网络分析工作台 v1.3.0 - 使用说明
 - 端口显示 open 但漏洞扫描不认？
   透明代理（如本机代理 TUN 模式）或运营商 SMTP 25 代答会让纯 TCP Connect 显示 open。用 Nmap -sV 或漏洞扫描页的主动特征探测交叉验证即可分辨。
 
-六、第三方开源许可与版权
+六、第三方开源许可与版权（重要声明）
 ------------------------------------------------------------
-- Nmap / Npcap：Nmap Software LLC，NPSL / Npcap License（原始 LICENSE 在 nmap\LICENSE，Npcap 安装器内含许可证）。
-- Nuclei：ProjectDiscovery，MIT License（随包文件：tools\nuclei\LICENSE.md）。
-- fscan：shadow1ng，MIT License（随包文件：tools\fscan\LICENSE.txt；版本 v2.2.4，下载时已通过官方 checksums.txt SHA256 校验）。
+- 声明：Nmap、Nuclei、fscan、Npcap 等均为独立第三方工具，不是 NetScope 作者编写的软件；
+  NetScope 仅以外部子进程方式调用它们并解析输出，不修改其二进制与源代码；相关商标归各自所有者。
+  使用时必须遵守各自许可条款，完整说明见随包 THIRD_PARTY_NOTICES.md 与项目 README。
+- Nmap：Nmap Project / Nmap Software LLC，Nmap Public Source License (NPSL，基于 GPLv2)；
+  原始 LICENSE 在 nmap\LICENSE。NPSL 禁止把 Nmap 用于闭源商业产品，商业集成需向 Nmap Project 申请 OEM 许可。
+- Npcap：Nmap Software LLC，Npcap License。免费版许可证不允许随其他软件再分发，本软件不附带安装器，
+  请自行到 https://npcap.com/#download 下载安装（个人免费使用 5 份以内）。
+- Nuclei（含 nuclei-templates）：ProjectDiscovery，MIT License（随包文件：tools\nuclei\LICENSE.md）。
+- fscan：shadow1ng，MIT License（随包文件：tools\fscan\LICENSE.txt）。
 - python-gvm：Greenbone AG，GPL-3.0（用于 OpenVAS/GMP 通信）。lxml 与 cryptography 等依赖遵循各自许可证。
 - PySide6 / Qt：LGPL-3.0 / GPL；psutil：BSD；Scapy：GPL-2.0。
-- 所有第三方可执行程序均以未修改的独立子进程方式运行，相关商标归各自所有者所有。
+- NetScope 原创源代码采用 GPL-2.0 许可（见项目 LICENSE 与 LICENSE-GPL-2.0.txt）。

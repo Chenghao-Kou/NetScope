@@ -6,6 +6,6 @@
 - APP_TITLE: 主窗口标题前缀。
 """
 
-__version__ = "1.3.0"
+__version__ = "1.3.1"
 APP_NAME = "NetScope"
 APP_TITLE = "NetScope 网络分析工作台"

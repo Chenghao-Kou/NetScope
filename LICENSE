@@ -1,0 +1,38 @@
+NetScope - License
+==================
+
+NetScope's original source code (i.e. the files in this repository except
+third-party components listed in THIRD_PARTY_NOTICES.md, which retain their own
+licenses) is licensed under the GNU General Public License, version 2 (GPL-2.0).
+
+This program is free software; you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software
+Foundation, version 2 of the License.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+The full text of the GNU General Public License version 2 is available at:
+    https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt
+and is also included as LICENSE-GPL-2.0.txt in this repository.
+
+Third-party components
+----------------------
+See THIRD_PARTY_NOTICES.md. In particular:
+
+- Nmap (https://nmap.org/) is licensed by the Nmap Project (Nmap Software LLC)
+  under the Nmap Public Source License (NPSL), which is based on GPL-2.0 with
+  additional terms. NetScope is designed to execute Nmap and parse its results;
+  under NPSL section 3 such software can be treated as a derivative work of
+  Nmap if distributed together with Nmap. NetScope's complete corresponding
+  source code is published in this repository and attached to every release,
+  free of charge, with no additional restrictions, to satisfy the NPSL / GPLv2
+  source-availability and royalty-free redistribution requirements.
+- Npcap (https://npcap.com/) is covered by the Npcap License; the free edition
+  does not permit redistribution, so NetScope does not bundle the Npcap
+  installer. Install it yourself from https://npcap.com/#download.
+- Nuclei and fscan are MIT-licensed third-party tools; their own license files
+  are shipped alongside their binaries.
+
+Copyright (c) 2025-2026 Chenghao-Kou (the NetScope author).
