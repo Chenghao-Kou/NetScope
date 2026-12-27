@@ -41,7 +41,7 @@ It ships with a dark, task-focused UI and supports **two UI languages**:
 
 ## Download
 
-Get the latest portable build from the [Releases](../../releases) page:
+Get the latest portable build from the [Releases](releases) page:
 
 - `NetScope-vX.Y.Z-win64-bundled-Nmap.zip` — extract and run `NetScope.exe`
   (no Python install needed).

@@ -33,7 +33,7 @@ NetScope 是一款 Windows 桌面端（PySide6 / Qt）网络分析与安全评�
 
 ## 下载
 
-从 [Releases](../../releases) 页面获取最新便携版：
+从 [Releases](releases) 页面获取最新便携版：
 
 - `NetScope-vX.Y.Z-win64-bundled-Nmap.zip` —— 解压后双击 `NetScope.exe` 即可（无需安装 Python）。
 

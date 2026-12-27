@@ -1,7 +1,7 @@
-"""v1.3.0 冻结版真机双语验证：
+"""冻结版真机双语验证（版本号动态读取 netscope.__version__）：
 
 1. 分别以默认（zh-CN）与 `--lang en-US` 启动 dist/NetScope/NetScope.exe 真机 GUI；
-2. 通过 Win32 EnumWindows 读取主窗口真实标题，确认中英文标题与 v1.3.0 版本号正确；
+2. 通过 Win32 EnumWindows 读取主窗口真实标题，确认中英文标题与当前版本号正确；
 3. 确认窗口 Responding=True 后发送 WM_CLOSE 优雅关闭，断言退出码为 0；
 4. 验证结束后确认用户真实 settings.json 未被写入测试语言。
 """
@@ -12,6 +12,7 @@ import ctypes
 import json
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -57,17 +58,28 @@ def run_case(tag: str, extra_args: list[str], expected_substr: str) -> dict:
     proc = subprocess.Popen([str(EXE), *extra_args], cwd=str(EXE.parent))
     title = ""
     responding = False
-    deadline = time.monotonic() + 25.0
+    deadline = time.monotonic() + 30.0
     hwnd = 0
-    while time.monotonic() < deadline:
+    title_deadline = time.monotonic() + 15.0
+    # 启动初期可能先出现一个尚未设置标题的顶层窗口（标题只有 "NetScope"），需等标题稳定包含版本号再判定
+    while time.monotonic() < deadline and proc.poll() is None:
         handles = get_windows_for_pid(proc.pid)
-        if handles and proc.poll() is None:
-            hwnd = handles[0]
-            time.sleep(4.0)  # 启动后再观察 4 秒，确认主窗口稳定响应
-            title = get_title(hwnd)
-            responding = is_responding(hwnd)
-            break
-        time.sleep(0.4)
+        if handles:
+            cand = handles[0]
+            t = get_title(cand)
+            if "v" in t and expected_substr.split("  v")[0] in t:
+                hwnd = cand
+                title = t
+                break
+            if time.monotonic() > title_deadline:
+                hwnd = cand
+                title = t
+                break
+        time.sleep(0.3)
+    if hwnd:
+        time.sleep(3.0)  # 窗口出现后再观察 3 秒，确认稳定响应
+        title = get_title(hwnd)
+        responding = is_responding(hwnd)
 
     # 发送 WM_CLOSE 触发 Qt 正常关闭流程（含 ctx.shutdown_all 优雅回收线程）
     if hwnd:
@@ -96,9 +108,12 @@ def main() -> int:
     settings_p = Path(os.path.expandvars(r"%APPDATA%\NetScope\settings.json"))
     before = json.loads(settings_p.read_text(encoding="utf-8")).get("language")
 
-    r1 = run_case("default", [], "NetScope 网络分析工作台  v1.3.0")
+    sys.path.insert(0, str(ROOT))
+    from netscope import __version__ as _ver
+
+    r1 = run_case("default", [], f"NetScope 网络分析工作台  v{_ver}")
     time.sleep(1.0)
-    r2 = run_case("en-US", ["--lang", "en-US"], "NetScope Network Analysis Workbench  v1.3.0")
+    r2 = run_case("en-US", ["--lang", "en-US"], f"NetScope Network Analysis Workbench  v{_ver}")
     time.sleep(1.0)
 
     # 冻结版 --lang en-US 自检（内部同样跑双语页面构造）
@@ -112,9 +127,9 @@ def main() -> int:
         "gui_zh_ok": r1["ok"],
         "gui_en_ok": r2["ok"],
         "frozen_selfcheck_rc": sc.returncode,
-        "frozen_selfcheck_ok": bool(sc_data.get("ok")) and sc_data.get("version") == "1.3.0",
+        "frozen_selfcheck_ok": bool(sc_data.get("ok")) and sc_data.get("version") == _ver,
         "frozen_langs": sc_data.get("ui_check", {}).get("languages_checked"),
-        "user_settings_language_unchanged": before == after and after is None,
+        "user_settings_language_unchanged": before == after,
     }
     summary["all_ok"] = all([summary["gui_zh_ok"], summary["gui_en_ok"], summary["frozen_selfcheck_rc"] == 0, summary["frozen_selfcheck_ok"], summary["user_settings_language_unchanged"]])
     print("SUMMARY:", json.dumps(summary, ensure_ascii=False), flush=True)

@@ -539,7 +539,9 @@ run_console.bat         # 带控制台日志
   - 源码 `--self-check`（v1.3.1）`ok: true`，`ui_check.languages_checked = {'zh-CN': 10/10 ok, 'en-US': 10/10 ok}`，`errors: []`。
   - `ui_visual_review_i18n.py --lang en-US` 退出码 0、10 页 `cjk_labels=0`、标题 `NetScope Network Analysis Workbench v1.3.1`；英文设置页截图确认工具卡片正常（Nuclei 3.11.1 / Nmap 7.98.0 / fscan 2.2.4）。
   - 本地实测 `tools_manager.detect_tools()` + `check_updates()`：Nuclei 3.11.1、fscan 2.2.4 均为最新；`update_fscan` 在临时目录实测下载+校验通过（SHA256 `fd02c672…` 与本地随包一致）。
-  - 打包与冻结版/Release 结果见下方后续记录。
+  - **打包（v1.3.1，237.7 秒）**：`dist\NetScope-v1.3.1-win64-bundled-Nmap.zip` **139.2 MB**（便携目录 337.3 MB）；`testzip` 扫描 1166 个条目确认 `drivers/` 为空、**不含 npcap 安装器**（唯一 npcap 相关命中是 Nmap 自带 `nmap/licenses/WinPcap-license.txt`）；包内已含 `THIRD_PARTY_NOTICES.md` / `LICENSE` / `使用说明.txt`；内置验证 `selfcheck_ok: true`、`npcap_installer_bundled: ""`、随包 Nmap 7.98 ARP 实测成功、Nuclei v3.11.1 / fscan 2.2.4 被冻结程序优先选中、模板 ZIP 14,633 yaml。
+  - **冻结版真机双语验证（`tools/verify_frozen_i18n.py`，版本断言改为动态读取 `__version__`，并修复“启动早期临时窗口标题未就绪”导致的偶发误判）**：连续 3 次 `all_ok: true`——默认中文标题 `NetScope 网络分析工作台  v1.3.1`、`--lang en-US` 标题 `NetScope Network Analysis Workbench  v1.3.1`，均响应正常、`WM_CLOSE` 退出码 0；冻结 `--self-check` 双语各 10 页 ok；用户 `settings.json` 前后一致。
+  - **GitHub 开源**：创建公开仓库 `Chenghao-Kou/NetScope`，推送 `main`（全部提交）与 tag `v1.3.1`，发布 Release `NetScope v1.3.1`，上传便携 ZIP（不含 Npcap 安装器）+ GitHub 自动生成源码归档；README（英文默认，顶部中文链接）+ README.zh-CN.md。
 
 ### v1.3.0 — 2026-12-27（多语言支持 zh-CN / en-US + Git 仓库初始化 + QThread/页面重建生命周期加固）
 
