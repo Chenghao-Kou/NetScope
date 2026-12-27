@@ -143,14 +143,11 @@ def main() -> int:
         print("Nuclei 与模板准备完成：", json.dumps(meta, ensure_ascii=False), flush=True)
         return 0
     finally:
-        # 按用户规则用回收站清理临时下载目录
+        # 用通用回收站辅助清理临时下载目录
         try:
-            subprocess.run(
-                [sys.executable, r"C:\Users\User\.workbuddy\scripts\trash.py", str(work)],
-                env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-                timeout=60,
-                check=False,
-            )
+            from tools.recycle import recycle
+
+            recycle(work)
         except Exception as exc:
             print(f"临时目录回收提示：{exc}", flush=True)
 

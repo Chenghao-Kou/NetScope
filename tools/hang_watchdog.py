@@ -67,10 +67,19 @@ def capture_snapshot(pid: int, out_dir: Path, tag: str) -> Path:
     out_file = out_dir / f"hang_{tag}_{ts}.txt"
     lines = [f"=== Capture at {datetime.datetime.now().isoformat()} tag={tag} pid={pid} ===\n"]
 
-    # 1. py-spy 栈抓取（管理员权限）
+    # 1. py-spy 栈抓取（管理员权限）：按“当前环境 Scripts → PATH → 用户 pip 安装位置”查找，不依赖任何机器特定路径
+    import shutil as _shutil
+
     pyspy = Path(sys.executable).parent / "Scripts" / "py-spy.exe"
     if not pyspy.exists():
-        pyspy = Path(os.path.expanduser(r"~\.workbuddy\binaries\python\versions\3.13.12\Scripts\py-spy.exe"))
+        _which = _shutil.which("py-spy")
+        if _which:
+            pyspy = Path(_which)
+    if not pyspy.exists():
+        _user_base = Path(os.environ.get("APPDATA", "")) / "Python"
+        for _cand in sorted(_user_base.glob("Python3*/Scripts/py-spy.exe"), reverse=True):
+            pyspy = _cand
+            break
     for extra_args, label in [(["--native"], "native"), ([], "python_only")]:
         try:
             r = subprocess.run(

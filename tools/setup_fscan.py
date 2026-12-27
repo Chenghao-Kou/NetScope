@@ -73,12 +73,10 @@ def main() -> int:
             print(f"{target_name} -help 退出码 {proc.returncode}，隔离目录残留文件 {leftover}，帮助长度 {len(help_text)}", flush=True)
         return 0
     finally:
-        subprocess.run(
-            [sys.executable, r"C:\Users\User\.workbuddy\scripts\trash.py", str(work)],
-            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-            timeout=60,
-            check=False,
-        )
+        sys.path.insert(0, str(ROOT))
+        from tools.recycle import recycle
+
+        recycle(work)
 
 
 if __name__ == "__main__":

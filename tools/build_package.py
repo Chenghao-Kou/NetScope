@@ -111,15 +111,12 @@ def bundle_nmap_and_drivers(exe: Path) -> Path:
         if not (dst_nmap / required).exists():
             raise RuntimeError(f"便携 Nmap 缺少关键文件：{required}")
 
+    # 合规（v1.3.1）：Npcap 免费许可证不允许随其他软件再分发，因此**不再随包 Npcap 安装器**。
+    # 若旧构建目录里残留 drivers/ 文件夹（含 npcap*.exe），一并清理，确保分发物中不含 Npcap 安装程序。
     drivers_dir = pkg_dir / "drivers"
-    drivers_dir.mkdir(exist_ok=True)
-    vendor_drivers = ROOT / "vendor_drivers"
-    copied_installer = None
-    if vendor_drivers.is_dir():
-        for installer in vendor_drivers.glob("npcap*.exe"):
-            shutil.copy2(installer, drivers_dir / installer.name)
-            copied_installer = drivers_dir / installer.name
-    print(f"      Npcap 安装器随包状态：{copied_installer or '未找到（将回退官方网页下载）'}", flush=True)
+    if drivers_dir.exists():
+        shutil.rmtree(drivers_dir, ignore_errors=True)
+    print("      Npcap 安装器：按 Npcap 许可证要求不随包分发（软件内引导至 npcap.com 官方下载页）", flush=True)
 
     # 随包 Nuclei（官方 MIT 开源扫描器 + MIT LICENSE + 压缩官方模板包，首次运行按需自动解压）
     src_nuclei = ROOT / "vendor_tools" / "nuclei"
@@ -255,7 +252,8 @@ def verify_packaged_artifacts(exe: Path) -> dict:
         "bundled_nmap_path": str(nmap_exe),
         "bundled_nmap_version": nmap_ver_line,
         "bundled_arp_portable_test": arp_result,
-        "npcap_installer_bundled": str(pkg_dir / "drivers" / "npcap-1.83.exe") if (pkg_dir / "drivers" / "npcap-1.83.exe").is_file() else "",
+        "npcap_installer_bundled": "",  # v1.3.1：按 Npcap 许可证不随包分发安装器
+        "npcap_installer_policy": "NOT bundled (Npcap license forbids redistribution; users download from npcap.com)",
         "bundled_nuclei_check": nuclei_check,
         "bundled_fscan_check": fscan_check,
         "bundled_nuclei_templates_yaml_in_zip": tpl_zip_count,
@@ -275,15 +273,18 @@ def verify_packaged_artifacts(exe: Path) -> dict:
 
 def copy_docs_and_zip(exe: Path) -> Path:
     pkg_dir = exe.parent
-    guide = ROOT / "使用说明.txt"
-    if guide.is_file():
-        shutil.copy2(guide, pkg_dir / "使用说明.txt")
+    for doc_name in ("使用说明.txt", "THIRD_PARTY_NOTICES.md", "LICENSE"):
+        src = ROOT / doc_name
+        if src.is_file():
+            shutil.copy2(src, pkg_dir / doc_name)
     # 启动说明标记文件：让解压用户第一眼看到双击谁
     (pkg_dir / "双击这里启动 NetScope.txt").write_text(
         "请双击同目录下的 NetScope.exe 启动 NetScope 网络分析工作台（v" + __version__ + "）。\n"
-        "nmap\\ 为随包内置 Nmap 7.98，tools\\nuclei 与 tools\\fscan 为随包内置漏洞扫描器，请不要单独移动 NetScope.exe 到其他文件夹。\n"
+        "nmap\\ 为随包内置的第三方工具 Nmap，tools\\nuclei 与 tools\\fscan 为随包内置的第三方开源扫描器（均为独立第三方工具，非本软件作者编写，请遵守各自许可条款，详见 THIRD_PARTY_NOTICES.md）。\n"
+        "请不要单独移动 NetScope.exe 到其他文件夹。\n"
         "首次在新电脑运行 Nuclei 模板扫描时，软件会自动把随包压缩的官方模板包解压到 %APPDATA%\\NetScope\\tools\\nuclei-templates（只需一次，约十几秒）。\n"
-        "如需在别的未安装 Npcap 的电脑上使用 ARP/SYN/OS 识别，请打开【设置与诊断】->【安装 / 修复 Npcap 驱动】（安装包已放在 drivers\\ 目录）。\n",
+        "Npcap 抓包驱动因许可证不允许随软件再分发，未随包附带：如需 ARP/SYN/OS 识别请在【设置与诊断】点击“打开 Npcap 官方下载页”自行下载安装（未安装时 Connect 扫描等基础功能仍可用）。\n"
+        "Nuclei / fscan 可在【设置与诊断】->【第三方工具检测与独立更新】中一键从官方 GitHub Release 检测并更新。\n",
         encoding="utf-8",
     )
 

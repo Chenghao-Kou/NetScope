@@ -175,13 +175,10 @@ def main() -> int:
         ctx.intel.remove_hosts(["192.0.2.50"])
         ctx.intel.flush()
         ctx.intel_changed.emit()
-        # 临时 XML 移入回收站（按用户偏好）
-        import subprocess
+        # 临时 XML 移入回收站
+        from tools.recycle import recycle
 
-        subprocess.run(
-            [sys.executable, r"C:\Users\User\.workbuddy\scripts\trash.py", str(tmp_xml)],
-            env={**os.environ, "PYTHONIOENCODING": "utf-8"}, check=False,
-        )
+        recycle(tmp_xml)
 
     # ---- 4. MITRE 官方 CVE API 查询验证 ----
     from netscope.vuln_scan import query_mitre_cve

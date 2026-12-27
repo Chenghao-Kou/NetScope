@@ -55,11 +55,11 @@ def main() -> None:
         print("nmap parsed hosts:", len(rep.hosts), "summary:", rep.summary)
         for h in rep.hosts:
             print(" NMAP HOST:", h.ip, h.mac, h.vendor, h.os_name, [(p.port, p.state, p.service, p.version_text[:50]) for p in h.ports])
-        # 测试结束后把整个临时目录交给 trash.py 移入回收站
-        import subprocess
-        import sys
+        # 测试结束后把整个临时目录移入回收站
+        sys.path.insert(0, str(ROOT))
+        from tools.recycle import recycle
 
-        subprocess.run([sys.executable, r"C:\Users\User\.workbuddy\scripts\trash.py", str(tmp_dir)], env={"PYTHONIOENCODING": "utf-8", **__import__("os").environ}, check=False)
+        recycle(tmp_dir)
     else:
         print("nmap stderr:", err[-500:], out[-500:])
 

@@ -20,7 +20,6 @@ try:
     ok = count >= 14000 and Path(tdir).is_dir()
     print("TEMPLATE AUTO-UNPACK:", "PASS" if ok else "FAIL")
 finally:
-    subprocess.run(
-        [sys.executable, r"C:\Users\User\.workbuddy\scripts\trash.py", str(tmp_base)],
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout=120, check=False,
-    )
+    from tools.recycle import recycle
+
+    recycle(tmp_base)

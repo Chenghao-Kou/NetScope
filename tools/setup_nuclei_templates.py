@@ -83,12 +83,9 @@ def main() -> int:
         print("完成：", json.dumps(meta, ensure_ascii=False), flush=True)
         return 0
     finally:
-        subprocess.run(
-            [sys.executable, r"C:\Users\User\.workbuddy\scripts\trash.py", str(work)],
-            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-            timeout=60,
-            check=False,
-        )
+        from tools.recycle import recycle
+
+        recycle(work)
 
 
 if __name__ == "__main__":
