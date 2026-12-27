@@ -273,7 +273,7 @@ def verify_packaged_artifacts(exe: Path) -> dict:
 
 def copy_docs_and_zip(exe: Path) -> Path:
     pkg_dir = exe.parent
-    for doc_name in ("使用说明.txt", "THIRD_PARTY_NOTICES.md", "LICENSE"):
+    for doc_name in ("使用说明.txt", "README.md", "README.zh-CN.md", "THIRD_PARTY_NOTICES.md", "LICENSE", "LICENSE-GPL-2.0.txt"):
         src = ROOT / doc_name
         if src.is_file():
             shutil.copy2(src, pkg_dir / doc_name)
