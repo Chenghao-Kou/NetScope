@@ -22,9 +22,9 @@ from PySide6.QtWidgets import (
 
 from ...config import APP_DATA_DIR, EXPORT_DIR, HISTORY_DIR, ensure_dirs
 from ...i18n import LANGUAGE_NAMES, SUPPORTED_LANGUAGES, get_language
+from ... import tools_manager
 from ...utils import (
     CREATE_NO_WINDOW,
-    find_npcap_installer,
     find_nmap,
     is_admin,
     open_path_in_explorer,
@@ -81,15 +81,43 @@ class SettingsPage(BasePage):
         env_btns = QHBoxLayout()
         self.admin_btn = make_button("以管理员身份重启本工具", "", "admin", lambda: relaunch_admin_flow(self))
         env_btns.addWidget(self.admin_btn)
-        env_btns.addWidget(make_button("安装 / 修复 Npcap 驱动", icon_name="download", on_click=self.install_npcap))
-        env_btns.addWidget(make_button("验证 Npcap 安装包签名", icon_name="shield", on_click=self.verify_npcap_signature))
+        # Npcap 免费许可证不允许随软件再分发：不随包安装器，仅提供官方下载页入口
+        env_btns.addWidget(make_button("打开 Npcap 官方下载页", icon_name="download", on_click=self.install_npcap))
         env_btns.addStretch(1)
         env_card.body.addLayout(env_btns)
-        self.npcap_installer_label = QLabel("")
-        self.npcap_installer_label.setProperty("kind", "muted")
-        self.npcap_installer_label.setWordWrap(True)
-        env_card.body.addWidget(self.npcap_installer_label)
+        self.npcap_hint_label = QLabel("")
+        self.npcap_hint_label.setProperty("kind", "muted")
+        self.npcap_hint_label.setWordWrap(True)
+        env_card.body.addWidget(self.npcap_hint_label)
         lay.addWidget(env_card)
+
+        # ---- 第三方工具检测与独立更新（v1.3.1） ----
+        tools_card = Card("第三方工具检测与独立更新", "Nmap / Nuclei / fscan 为独立第三方工具（非本项目作者编写），仅以外部程序方式调用；请遵守各自许可条款")
+        self.tools_table = DataTable(["工具", "来源", "当前版本", "官方最新", "可执行文件路径"], multi=True, stretch_last=True)
+        self.tools_table.setMaximumHeight(200)
+        # 来源列英文“Updated (user)”较长，留足 132px 避免省略号截断
+        self.tools_table.set_default_widths([84, 132, 92, 88, 480])
+        tools_card.body.addWidget(self.tools_table)
+        self.lbl_tools_summary = QLabel("尚未检测。点击“重新检测工具”自动查找本机已安装的 Nmap / Nuclei / fscan。")
+        self.lbl_tools_summary.setWordWrap(True)
+        self.lbl_tools_summary.setProperty("kind", "muted")
+        tools_card.body.addWidget(self.lbl_tools_summary)
+        self.tools_progress = QProgressBar()
+        self.tools_progress.setValue(0)
+        tools_card.body.addWidget(self.tools_progress)
+        tools_btns = QHBoxLayout()
+        tools_btns.addWidget(make_button("重新检测工具", icon_name="refresh", on_click=self.refresh_tools_async))
+        tools_btns.addWidget(make_button("检查官方更新", icon_name="refresh", on_click=self.check_tool_updates_async))
+        tools_btns.addWidget(make_button("更新所选工具", icon_name="download", on_click=self.update_selected_tool_async))
+        tools_btns.addWidget(make_button("打开官方 Nmap 下载页", icon_name="download", on_click=lambda: webbrowser.open("https://nmap.org/download.html")))
+        tools_btns.addStretch(1)
+        tools_card.body.addLayout(tools_btns)
+        self.lbl_tools_notice = QLabel("")
+        self.lbl_tools_notice.setWordWrap(True)
+        self.lbl_tools_notice.setProperty("kind", "muted")
+        tools_card.body.addWidget(self.lbl_tools_notice)
+        self._tool_statuses: list[tools_manager.ToolStatus] = []
+        lay.addWidget(tools_card)
 
         # ---- CLI 可用性 ----
         cli_card = Card("内置命令行工具可用性检测")
@@ -163,11 +191,13 @@ class SettingsPage(BasePage):
         lic_text = (
             "• 本工具为网络管理与故障排查工具。主动扫描功能要求确认授权范围，并内置了目标数量上限、公网目标二次确认、"
             "激进发包速率与高风险 NSE 类别确认、修改路由/DHCP/ARP 命令强确认。\n"
-            "• Nmap 与 Npcap 版权归 Nmap Software LLC 所有，遵循 Nmap Public Source License (NPSL) 与 Npcap License。"
-            "随包附带完整原始 LICENSE 文件。Npcap 内核驱动无法仅通过复制 DLL 安装，因此随包附带官方签名安装器供用户交互安装。\n"
-            "• 随包开源扫描器：Nuclei（ProjectDiscovery，MIT 许可证）、fscan（shadow1ng，MIT 许可证）；OpenVAS/GVM 远程连接使用 Greenbone 官方 python-gvm 库（GPL-3.0）。\n"
+            "• 重要声明：Nmap、Nuclei、fscan、Npcap 等均为独立第三方工具，不是 NetScope 作者编写的软件。NetScope 仅以外部进程方式调用并解析其输出，"
+            "不修改其二进制与源代码；使用时必须遵守各工具自身的许可条款（Nmap：NPSL；Nuclei/fscan：MIT；Npcap：Npcap License），相关商标归各自所有者。\n"
+            "• Nmap 版权归 Nmap Software LLC 所有，遵循 Nmap Public Source License (NPSL)；随包附带原始 LICENSE。NPSL 禁止将 Nmap 用于闭源商业产品，商业集成需向 Nmap Project 申请 OEM 许可。\n"
+            "• Npcap 免费许可证不允许随其他软件再分发：本软件不打包、不再分发 Npcap 安装器，请自行从 https://npcap.com/#download 下载安装；未安装时基础功能仍可用。\n"
+            "• 随包/可更新开源扫描器：Nuclei（ProjectDiscovery，MIT）、fscan（shadow1ng，MIT）；OpenVAS/GVM 远程连接使用 Greenbone 官方 python-gvm 库（GPL-3.0）。\n"
             "• 界面基于 PySide6 / Qt（LGPL-3.0 / GPL），系统信息采集使用 psutil（BSD），可选 ARP 补测使用 Scapy（GPL-2.0）。\n"
-            "• Nmap、Nuclei、fscan 均以独立外部子进程方式调用，未修改其二进制与源代码；相关商标归各自所有者。"
+            "• 软件按“现状”提供，不承担因使用本工具或第三方工具造成的任何直接或间接损失；请仅在获得授权的网络范围内使用。"
         )
         lay.addWidget(self._make_multiline_card(lic_card, lic_text))
         lay.addStretch(1)
@@ -177,6 +207,8 @@ class SettingsPage(BasePage):
         self.refresh_environment()
         # 页面初始化时立即触发一次后台探测（nmap --version / sc.exe query npcap），结果到达后经 env_probe_changed 刷新界面
         self._force_refresh_environment()
+        # 页面构造后在后台检测本机第三方工具（Nmap / Nuclei / fscan），不阻塞 UI 线程
+        self.refresh_tools_async()
 
     def _on_language_selected(self, index: int) -> None:
         """语言下拉框变化：写入 ctx 并即时切换（ctx.language_changed → 主窗口重建当前界面）。"""
@@ -266,11 +298,11 @@ class SettingsPage(BasePage):
                 f"说明：{note}\nwpcap.dll：{npc.get('dll_path') or '未找到'}"
             )
 
-        installer = find_npcap_installer()
-        self.npcap_installer_label.setText(
-            f"随包 Npcap 官方安装器：{installer}（{Path(installer).stat().st_size / 1024 / 1024:.2f} MB）"
-            if installer
-            else "未找到随包 npcap 安装器（点击安装按钮可跳转 npcap.com 官方下载页）。"
+        # Npcap 免费许可证不允许随软件再分发：本程序不附带安装器，仅引导至官方下载页
+        self.npcap_hint_label.setText(
+            "Npcap 是第三方 Windows 抓包驱动（Nmap Project），其免费许可证不允许随本软件再分发，请点击上方按钮到官网 https://npcap.com/#download 自行下载安装。"
+            "安装时请按向导默认选项（勾选“Install Npcap in WinPcap API-compatible Mode”可选），完成后回到本页点击“重新检测环境”。"
+            "未安装 Npcap 时 Connect 方式扫描与本机连接查看仍可用，仅 ARP/SYN/OS 识别等功能受限。"
         )
 
         # CLI 可用性（多次 shutil.which 遍历 PATH，实测 300ms+）：主线程只读缓存，未就绪时后台刷新并提示
@@ -312,39 +344,110 @@ class SettingsPage(BasePage):
         QMessageBox.information(self, "已保存", "默认扫描与刷新参数已保存。")
 
     def install_npcap(self) -> None:
-        installer = find_npcap_installer()
-        if installer and Path(installer).is_file():
-            ok = QMessageBox.question(
-                self,
-                "启动官方 Npcap 安装向导",
-                f"即将启动随包附带的官方 Npcap 安装程序（需要管理员/UAC 确认）：\n{installer}\n\n"
-                "请核对安装界面签名信息后按向导完成安装，安装完成后可点击“重新检测环境”。是否继续？",
-            )
-            if ok == QMessageBox.StandardButton.Yes:
-                try:
-                    os.startfile(installer)  # noqa: S606 - 本地已校验的官方安装器路径，交由系统 Shell 提权运行
-                except OSError as exc:
-                    QMessageBox.warning(self, "无法启动安装器", str(exc))
-        else:
-            webbrowser.open("https://npcap.com/#download")
-            self.ctx.log_message.emit("已打开 Npcap 官方下载页。")
+        """打开 Npcap 官方下载页（本软件不再随包分发 Npcap 安装器，遵守其免费许可证）。"""
 
-    def verify_npcap_signature(self) -> None:
-        installer = find_npcap_installer()
-        if not installer:
-            QMessageBox.information(self, "未找到安装包", "未找到随包 npcap 安装器。")
+        webbrowser.open("https://npcap.com/#download")
+        self.ctx.log_message.emit("已打开 Npcap 官方下载页（Npcap 免费许可证不允许随软件再分发，请从官网下载安装）。")
+
+    # ---- 第三方工具检测与独立更新（v1.3.1） ----
+    def _render_tools_table(self, statuses: list[tools_manager.ToolStatus]) -> None:
+        self._tool_statuses = list(statuses)
+        lang = get_language()
+        rows = []
+        for r in tools_manager.tools_summary(statuses, lang):
+            rows.append([r["name"], r["source"], r["version"], r["latest"], r["path"]])
+        self.tools_table.set_rows(rows, preserve_selection_col=0)
+        found_n = sum(1 for s in statuses if s.found)
+        upd_n = sum(1 for s in statuses if s.update_available)
+        if lang and str(lang).startswith("en"):
+            self.lbl_tools_summary.setText(f"Detected {found_n}/{len(statuses)} third-party tools; {upd_n} update(s) available. Select a Nuclei/fscan row and click Update to install the official release.")
+            self.lbl_tools_notice.setText("Nmap / Nuclei / fscan / Npcap are independent third-party tools, NOT written by the NetScope author. NetScope invokes them as external programs and complies with their licenses (Nmap: NPSL; Nuclei & fscan: MIT; Npcap: not redistributed).")
+        else:
+            self.lbl_tools_summary.setText(f"已检测到 {found_n}/{len(statuses)} 个第三方工具，发现 {upd_n} 项可更新。选中 Nuclei/fscan 行后点击“更新所选工具”即可从官方 Release 下载安装。")
+            self.lbl_tools_notice.setText("声明：Nmap / Nuclei / fscan / Npcap 均为独立第三方工具，不是本软件作者编写的；本软件仅以外部进程调用，并遵守各自许可条款（Nmap：NPSL；Nuclei 与 fscan：MIT；Npcap 不随包再分发）。")
+
+    def refresh_tools_async(self) -> None:
+        """后台检测本机 Nmap / Nuclei / fscan 的安装位置与版本（不阻塞主线程）。"""
+
+        self.lbl_tools_summary.setText("正在后台检测本机第三方工具（Nmap / Nuclei / fscan）…")
+        self.tools_progress.setValue(5)
+
+        def work(_prog, _cancel):
+            return tools_manager.detect_tools()
+
+        def done(statuses: list[tools_manager.ToolStatus]) -> None:
+            self.tools_progress.setValue(100)
+            # 保留已有的“最新版本/可更新”信息（如已查过）
+            old = {s.key: s for s in self._tool_statuses}
+            for s in statuses:
+                if s.key in old and old[s.key].latest_version:
+                    s.latest_version = old[s.key].latest_version
+                    if s.version and s.latest_version:
+                        s.update_available = tools_manager.is_newer(s.latest_version, s.version)
+            self._render_tools_table(statuses)
+
+        self.run_task(work, on_result=done, on_error=lambda m: self.lbl_tools_summary.setText(f"工具检测失败：{m}"))
+
+    def check_tool_updates_async(self) -> None:
+        """后台查询官方最新版本并与本地版本比较。"""
+
+        statuses = list(self._tool_statuses)
+        if not statuses:
+            self.refresh_tools_async()
             return
 
-        def work(_p, _c):
-            ps_cmd = f"(Get-AuthenticodeSignature -LiteralPath '{installer}').Status.ToString()"
-            code, out, err = run_capture(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps_cmd], timeout=30)
-            return code, out.strip(), err.strip()
+        def work(prog, _cancel):
+            return tools_manager.check_updates(statuses, progress_cb=prog)
 
-        def done(res) -> None:
-            _code, status, err = res
-            QMessageBox.information(self, "数字签名校验结果", f"文件：{installer}\n\nAuthenticode 签名状态：{status or err}\n（预期为 Valid，签名方为 Nmap Software LLC）")
+        def done(updated: list[tools_manager.ToolStatus]) -> None:
+            self.tools_progress.setValue(100)
+            self._render_tools_table(updated)
 
-        self.run_task(work, on_result=done, on_error=lambda m: QMessageBox.warning(self, "校验异常", m))
+        self.run_task(work, on_result=done, on_progress=lambda p, m: (self.tools_progress.setValue(p), self.lbl_tools_summary.setText(m)), on_error=lambda m: self.lbl_tools_summary.setText(f"检查更新失败：{m}"))
+
+    def _selected_tool_key(self) -> str:
+        rows = self.tools_table.selected_row_indices()
+        if rows:
+            idx = rows[0]
+            if 0 <= idx < len(self._tool_statuses):
+                return self._tool_statuses[idx].key
+        return ""
+
+    def update_selected_tool_async(self) -> None:
+        """从官方 GitHub Release 下载并校验后更新所选工具（Nuclei / fscan）。Nmap 走官方下载页。"""
+
+        key = self._selected_tool_key()
+        if not key:
+            QMessageBox.information(self, "请先选择工具", "请在上方工具表格中选中一行（Nuclei 或 fscan），再点击“更新所选工具”。")
+            return
+        if key == "nmap":
+            QMessageBox.information(
+                self,
+                "Nmap 更新说明",
+                "Nmap 官方 Windows 版只提供安装程序（setup.exe），不提供可静默替换的压缩包，且 Npcap 不可再分发。\n"
+                "将打开 Nmap 官方下载页，请下载并安装新版后，回到本页点击“重新检测工具”。",
+            )
+            webbrowser.open("https://nmap.org/download.html")
+            return
+
+        def work(prog, cancel):
+            return tools_manager.update_tool(key, progress_cb=prog, cancel_event=cancel)
+
+        def done(res: dict) -> None:
+            if res.get("ok"):
+                QMessageBox.information(self, "更新完成", res.get("message", "更新完成"))
+                self.ctx.log_message.emit(res.get("message", "已更新第三方工具"))
+                self._force_refresh_environment()
+                self.refresh_tools_async()
+            else:
+                QMessageBox.warning(self, "未执行更新", res.get("message", "不支持更新该工具"))
+
+        self.run_task(
+            work,
+            on_result=done,
+            on_progress=lambda p, m: (self.tools_progress.setValue(min(99, max(0, p))), self.lbl_tools_summary.setText(m)),
+            on_error=lambda m: QMessageBox.warning(self, "工具更新失败", m),
+        )
 
     def reload_oui(self) -> None:
         # OUI 统计可能解析数 MB IEEE CSV，改为读后台缓存；缓存未就绪时先显示“后台加载中”，完成后 env_probe_changed 自动补刷

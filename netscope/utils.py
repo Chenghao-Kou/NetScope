@@ -88,6 +88,13 @@ def find_nmap(custom_path: str = "") -> str:
             items.append(custom_path)
             if Path(custom_path).is_dir():
                 items.append(str(Path(custom_path) / ("nmap.exe" if os.name == "nt" else "nmap")))
+        # 用户目录（工具管理/独立更新）优先于随包版本
+        try:
+            from .config import APP_DATA_DIR as _appdata
+
+            items.append(str(_appdata / "tools" / "nmap" / "nmap.exe"))
+        except Exception:
+            pass
         # 打包后优先使用随 exe 一起分发的 nmap\nmap.exe，保证跨电脑开箱即用
         if getattr(sys, "frozen", False):
             exe_dir = Path(sys.executable).resolve().parent

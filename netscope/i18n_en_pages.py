@@ -742,8 +742,6 @@ TRANSLATIONS: dict[str, str] = {
     "打开导出目录": "Open exports folder",
     "查看错误日志": "View error log",
     "安全边界与开源许可说明": "Security boundaries & open-source licenses",
-    "• 本工具为网络管理与故障排查工具。主动扫描功能要求确认授权范围，并内置了目标数量上限、公网目标二次确认、激进发包速率与高风险 NSE 类别确认、修改路由/DHCP/ARP 命令强确认。\n• Nmap 与 Npcap 版权归 Nmap Software LLC 所有，遵循 Nmap Public Source License (NPSL) 与 Npcap License。随包附带完整原始 LICENSE 文件。Npcap 内核驱动无法仅通过复制 DLL 安装，因此随包附带官方签名安装器供用户交互安装。\n• 随包开源扫描器：Nuclei（ProjectDiscovery，MIT 许可证）、fscan（shadow1ng，MIT 许可证）；OpenVAS/GVM 远程连接使用 Greenbone 官方 python-gvm 库（GPL-3.0）。\n• 界面基于 PySide6 / Qt（LGPL-3.0 / GPL），系统信息采集使用 psutil（BSD），可选 ARP 补测使用 Scapy（GPL-2.0）。\n• Nmap、Nuclei、fscan 均以独立外部子进程方式调用，未修改其二进制与源代码；相关商标归各自所有者。":
-        "• This is a network management and troubleshooting tool. Active scanning requires confirming authorization and includes target caps, public-target double confirmation, aggressive-rate and high-risk NSE confirmation, and strong confirmation for route/DHCP/ARP changes.\n• Nmap and Npcap are copyright Nmap Software LLC, under the Nmap Public Source License (NPSL) and Npcap License. Original LICENSE files are bundled. Npcap's kernel driver cannot be installed by copying DLLs, so the official signed installer is bundled for interactive install.\n• Bundled open-source scanners: Nuclei (ProjectDiscovery, MIT), fscan (shadow1ng, MIT); OpenVAS/GVM uses Greenbone's official python-gvm (GPL-3.0).\n• UI built on PySide6 / Qt (LGPL-3.0 / GPL); system info via psutil (BSD); optional ARP probe via Scapy (GPL-2.0).\n• Nmap, Nuclei and fscan are invoked as separate external processes; their binaries and sources are unmodified; trademarks belong to their owners.",
     "管理员权限": "Administrator",
     "标准用户权限": "Standard user",
     "当前已是管理员": "Already administrator",

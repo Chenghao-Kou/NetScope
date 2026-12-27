@@ -93,11 +93,12 @@ def _find_bundled_tool(exe_name: str, tool_dir: str, custom_path: str = "") -> s
     local: list[Path] = []
     if custom_path:
         local.append(Path(custom_path))
+    # 用户通过“工具管理/一键更新”安装的新版本优先于随包版本，保证更新后立即生效
+    local.append(APP_DATA_DIR / "tools" / tool_dir / exe_name)
     if getattr(sys, "frozen", False):
         local.append(Path(sys.executable).resolve().parent / "tools" / tool_dir / exe_name)
     local.append(_project_root() / "tools" / tool_dir / exe_name)
     local.append(_project_root() / "vendor_tools" / tool_dir / exe_name)
-    local.append(APP_DATA_DIR / "tools" / tool_dir / exe_name)
     for p in local:
         try:
             if p.is_file():
